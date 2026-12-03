@@ -1,5 +1,17 @@
 export const APP_FUNCTIONS = ['appAuth','appAccount','appReadData','appWriteData','appSharedSchedule','appWidgetData','appProfileChanged','appAdminCredentialChanged','appStaffCredentialChanged','appReadEventChanged','appReadReportChanged','appReadCalendarChanged','appReadAssignmentChanged','appReadUserChanged','confirmMonthlySettlement','calendarFeed','widgetEventChanged','widgetCalChanged'];
 
+// An unscoped deployment also proposes deleting functions absent from this
+// checkout. Limit full deployments to the Firebase functions this code exports.
+export function resolveFunctionTargets(plan, exports) {
+  if (!plan.split(',').includes('functions')) return plan;
+  const names = Object.entries(exports)
+    .filter(([, value]) => typeof value === 'function' && (value.__endpoint || value.__trigger))
+    .map(([name]) => name).sort();
+  if (!names.length) throw new Error('No exported Firebase functions found; refusing an unscoped deployment.');
+  return plan.split(',').flatMap(target => target === 'functions'
+    ? names.map(name => `functions:${name}`) : [target]).join(',');
+}
+
 // Fail back to the existing whole-functions deployment for unknown runtime
 // changes. This migration must not redeploy unrelated MCP/Google/ICS code.
 export function deploymentTargets(files, indexDiff = '', configUnchanged = true) {

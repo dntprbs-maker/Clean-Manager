@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deploymentTargets } from '../lib/deployTargets.js';
+import { deploymentTargets, resolveFunctionTargets } from '../lib/deployTargets.js';
+test('full deployments target exported functions without deleting production-only functions', () => {
+  const existing = Object.assign(() => {}, { __endpoint: {} });
+  const legacy = Object.assign(() => {}, { __trigger: {} });
+  const plan = resolveFunctionTargets('functions,firestore:rules,firestore:indexes', {
+    appAuth: existing, mcp: legacy, helper: () => {}, constant: 1,
+  });
+  assert.equal(plan, 'functions:appAuth,functions:mcp,firestore:rules,firestore:indexes');
+  assert.equal(resolveFunctionTargets('functions:mcp', {}), 'functions:mcp');
+  assert.throws(() => resolveFunctionTargets('functions', {}), /No exported Firebase functions/);
+});
 test('authentication migration scopes only its functions and includes indexes',()=>{
   const plan=deploymentTargets(['functions/index.js','functions/lib/appAuth.js'],"+export { appAuth } from './lib/appAuth.js';");
   assert.ok(plan.includes('functions:appAuth'));

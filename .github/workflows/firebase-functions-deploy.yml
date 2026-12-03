@@ -26,6 +26,7 @@ jobs:
           node-version: 22
       - run: npm ci
         working-directory: functions
+      - run: node --test functions/test/deployTargets.test.js
       # firebase-tools는 이 저장소 루트의 devDependency로 설치하지 않고(용량/버전 고정 이슈
       # 피하려고), npx로 그때그때 최신 버전을 받아 쓴다. --token은 firebase login:ci로
       # 발급한 CI 토큰 — FIREBASE_TOKEN이라는 이름의 GitHub Actions 시크릿으로 등록해야 함
