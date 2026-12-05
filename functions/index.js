@@ -1,3 +1,4 @@
+import { trackedFirestore, withReadUsage } from "./lib/readUsage.js";
 // Clean-Manager Cloud Functions — 일정 등록/수정/삭제 시 담당 팀원에게 푸시 알림
 import { onDocumentCreated, onDocumentUpdated, onDocumentDeleted, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onCall, HttpsError, onRequest } from "firebase-functions/v2/https";
@@ -31,7 +32,7 @@ export { widgetEventChanged, widgetCalChanged } from './lib/widgetPush.js';
 // mcp/index.js가 (ESM import 순서상 이 줄보다 먼저 평가되며) lib/db.js를 통해
 // initializeApp()을 이미 호출했을 수 있으므로 중복 호출 방지 체크.
 if (getApps().length === 0) initializeApp();
-const db = getFirestore();
+const db = trackedFirestore(getFirestore());
 
 const REGION = "asia-northeast3";
 const DOC = "companies/{companyId}/events/{eventId}";
@@ -495,9 +496,9 @@ export const dailyScheduleDigest = onSchedule(
   { region: REGION, schedule: "* * * * *", timeZone: "Asia/Seoul" },
   async ({ scheduleTime }) => {
     // Reuse the deployed Scheduler job. Only its original 08:00 slot sends a digest.
-    const reminders = dispatchEventReminders();
+    const reminders = withReadUsage("dispatchEventReminders", dispatchEventReminders)();
     if (!isDailyDigestSlot(scheduleTime)) return reminders;
-    const digest = runDailyDigest(seoulDate(Date.parse(scheduleTime)), "오늘")
+    const digest = withReadUsage("dailyScheduleDigest", runDailyDigest)(seoulDate(Date.parse(scheduleTime)), "오늘")
       .then(log => console.log(`[dailyScheduleDigest] ${log.join(" | ")}`));
     const results = await Promise.allSettled([reminders, digest]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
