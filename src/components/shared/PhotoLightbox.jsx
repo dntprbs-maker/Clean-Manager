@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useBackLayer } from '../../hooks/useBackLayer';
-import { X, ChevronLeft, Plus, Minus, RotateCcw } from 'lucide-react';
+import { X, ChevronLeft, Plus, Minus, RotateCcw, Download } from 'lucide-react';
 
 let showPhotos = null;
 export function openLightbox(urls, startIndex = 0) {
@@ -76,6 +76,43 @@ function ZoomablePhoto({ url, onSwipe, description }) {
     </div>
   </>;
 }
+function PhotoDownload({ url, number }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error();
+      const blob = await response.blob();
+      const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+        'image/gif': 'gif', 'image/avif': 'avif', 'image/heic': 'heic', 'image/bmp': 'bmp' }[blob.type.split(';')[0]];
+      if (!blob.size || !ext) throw new Error();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = '첨부사진-' + number + '.' + ext;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <>
+    <button type="button" onClick={save} disabled={busy}
+      className="absolute top-4 left-3 z-10 flex items-center gap-1 rounded-full bg-black/60 px-3 h-10 text-white text-sm">
+      <Download size={18}/>{busy ? '저장 중…' : '다운로드'}
+    </button>
+    {failed && <div role="alert" className="absolute top-16 left-3 right-3 z-10 bg-black/90 text-white text-sm p-3 rounded-lg">
+      다운로드하지 못했습니다. {/^https:\/\//i.test(url) && <><a className="underline" href={url} target="_blank" rel="noopener noreferrer">원본 열기</a>에서 사진을 길게 누르거나 우클릭해 저장해 주세요.</>}
+    </div>}
+  </>;
+}
+
 export function PhotoLightbox() {
   const [state, setState] = useState(null);
   useBackLayer(!!state, () => setState(null), 300);
@@ -94,6 +131,7 @@ export function PhotoLightbox() {
   const { list, index } = state;
   const go = delta => setState(s => ({ ...s, index: (s.index + delta + s.list.length) % s.list.length }));
   return <div role="dialog" aria-modal="true" aria-label="사진 크게 보기" className="fixed inset-0 z-[9999] bg-black/95">
+    <PhotoDownload key={'save:'+index+':'+list[index]} url={list[index]} number={index+1}/>
     <ZoomablePhoto key={index+':'+list[index]} url={list[index]} onSwipe={go} description={'첨부 사진 '+(index+1)}/>
     <button type="button" aria-label="사진 닫기" onClick={() => setState(null)} className="absolute top-4 right-4 z-10 w-10 h-10 rounded-full bg-black/60 text-white flex items-center justify-center"><X size={22}/></button>
     {list.length > 1 && <>
