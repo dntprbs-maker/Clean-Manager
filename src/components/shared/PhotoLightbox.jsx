@@ -79,7 +79,14 @@ function ZoomablePhoto({ url, onSwipe, description }) {
 function PhotoDownload({ url, number }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [requested, setRequested] = useState('');
+  useEffect(() => {
+    if (!requested) return;
+    const timer = setTimeout(() => setRequested(''), 4000);
+    return () => clearTimeout(timer);
+  }, [requested]);
   const save = async () => {
+    setRequested('');
     setBusy(true);
     setFailed(false);
     try {
@@ -94,6 +101,7 @@ function PhotoDownload({ url, number }) {
       link.download = '첨부사진-' + number + '.' + ext;
       document.body.appendChild(link);
       link.click();
+      setRequested(link.download);
       link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     } catch {
@@ -107,6 +115,9 @@ function PhotoDownload({ url, number }) {
       className="absolute top-4 left-3 z-10 flex items-center gap-1 rounded-full bg-black/60 px-3 h-10 text-white text-sm">
       <Download size={18}/>{busy ? '저장 중…' : '다운로드'}
     </button>
+    {requested && <div role="status" className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-10 rounded-xl bg-emerald-800 px-4 py-2 text-center text-sm text-white shadow-lg whitespace-nowrap">
+      다운로드를 요청했습니다.<br/><span className="text-xs">{requested}</span>
+    </div>}
     {failed && <div role="alert" className="absolute top-16 left-3 right-3 z-10 bg-black/90 text-white text-sm p-3 rounded-lg">
       다운로드하지 못했습니다. {/^https:\/\//i.test(url) && <><a className="underline" href={url} target="_blank" rel="noopener noreferrer">원본 열기</a>에서 사진을 길게 누르거나 우클릭해 저장해 주세요.</>}
     </div>}
