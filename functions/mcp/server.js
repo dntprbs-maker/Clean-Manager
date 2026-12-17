@@ -1,3 +1,4 @@
+import { identifyProgramReadUsage } from "../lib/readUsage.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerEventTools } from "./tools/events.js";
 import { registerEmployeeTools } from "./tools/employees.js";
@@ -35,6 +36,7 @@ export function createMcpServer(companyId, agent) {
     if (!hasScope(agent, need)) return undefined;
     return register(name, config, async (args, extra) => {
       if (!hasScope(agent, need)) return err(`권한이 없습니다 (${need}).`);
+      identifyProgramReadUsage({ operation: name });
       return handler(args, { ...extra, agent });
     });
   };
