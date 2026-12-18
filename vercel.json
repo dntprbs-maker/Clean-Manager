@@ -1,3 +1,9 @@
 {
-  "ignoreCommand": "bash .github/vercel-ignore.sh"
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "web-production": true,
+      "web-preview/**": true
+    }
+  }
 }
