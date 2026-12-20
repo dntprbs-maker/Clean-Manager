@@ -1,3 +1,4 @@
+import { trackedFirestore } from "../../lib/readUsage.js";
 import { defineSecret } from "firebase-functions/params";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
@@ -22,7 +23,7 @@ const _db = getFirestore();
 _db.settings({ ignoreUndefinedProperties: true });
 let _override = null;
 export function getDb() {
-  return _override || _db;
+  return trackedFirestore(_override || _db);
 }
 // 테스트 전용: 메모리 Firestore로 바꿔 끼우기 (운영 코드에서 호출 금지)
 export function __setDbForTest(db) {
