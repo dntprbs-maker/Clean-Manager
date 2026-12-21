@@ -33,7 +33,19 @@ export { widgetEventChanged, widgetCalChanged } from './lib/widgetPush.js';
 if (getApps().length === 0) initializeApp();
 const db = getFirestore();
 
+import { transfer } from "./lib/calendarTransfer.js";
 const REGION = "asia-northeast3";
+
+export const manageCalendarEvents = onCall({region: REGION, timeoutSeconds:120}, async request => {
+  const principal = await verifyAppPrincipal(db, request.auth?.token).catch(error => {
+    if (error instanceof AppAuthError) throw new HttpsError(error.code, error.message);
+    throw error;
+  });
+  if (principal.kind !== "admin" || request.data?.companyId !== principal.user.companyId) {
+    throw new HttpsError("permission-denied","회사 관리자만 처리할 수 있습니다.");
+  }
+  return transfer(db, principal.user.companyId, request.data);
+});
 const DOC = "companies/{companyId}/events/{eventId}";
 const OPENROUTER_API_KEY = defineSecret("OPENROUTER_API_KEY");
 const AI_MODEL = "openai/gpt-6-luna";
@@ -381,6 +393,8 @@ export const sendEventUpdateNotification = onDocumentUpdated(
     const before = event.data?.before?.data();
     const after = event.data?.after?.data();
     if (!before || !after) return;
+    // Archiving is not a new dispatch. Avoid broadcasting imported history.
+    if (after.calId === "uncategorized" && before.calId !== after.calId) return;
 
     const { companyId, eventId } = event.params;
     const teamBefore = await resolveTeamName(companyId, before);
