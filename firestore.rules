@@ -128,9 +128,9 @@ service cloud.firestore {
           || (member(companyId) && (
           (resource.data.get('personal', false) == true && resource.data.get('ownerId', '') == request.auth.token.cmid && request.resource.data.get('ownerId', '') == request.auth.token.cmid && request.resource.data.get('personal', false) == true)
           || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['checked'])));
-        allow delete: if master() || owner(companyId)
-          || (resource.data.get('personal', false) != true && manager(companyId))
-          || (member(companyId) && resource.data.get('personal', false) == true && resource.data.get('ownerId', '') == request.auth.token.cmid);
+        // Team calendars must be retired atomically with their events.
+        allow delete: if id != 'uncategorized' && resource.data.get('personal', false) == true
+          && (master() || owner(companyId) || (member(companyId) && resource.data.get('ownerId', '') == request.auth.token.cmid));
       }
       match /{collectionName}/{id} {
         allow read: if !(collectionName in ['users', 'profiles', 'cals', 'events', 'reports', 'monthlySettlements', 'extraPayments', 'transactions']) && (master() || member(companyId));
