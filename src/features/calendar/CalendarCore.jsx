@@ -2242,13 +2242,13 @@ export function EventModal() {
   // "팀" 탭에서 드래그로 정한 teams 배열 순서를 그대로 따른다(cals 컬렉션 자체엔 순서가 없음).
   const myUserId = currentUser.id || currentUser.uid;
   const calOptions = useMemo(() => cals
-    .filter(c => c.isField !== false && c.id !== REGULAR_CAL_ID && (!c.personal || c.ownerId === myUserId))
+    .filter(c => (c.isField !== false || editEv?.calId === "uncategorized" || c.id === "uncategorized") && c.id !== REGULAR_CAL_ID && (!c.personal || c.ownerId === myUserId))
     .sort((a, b) => {
       if (a.personal) return -1;
       if (b.personal) return 1;
       const ai = teams.indexOf(a.label), bi = teams.indexOf(b.label);
       return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
-    }), [cals, teams, myUserId]);
+    }), [cals, teams, myUserId, editEv?.calId]);
 
   useEffect(()=>{
     if(open){
@@ -2624,12 +2624,12 @@ export function EventModal() {
             </button>
           )}
           {calDropOpen && (
-            <div className="absolute left-0 top-full mt-1 bg-white rounded-xl shadow-xl border border-gray-100 z-[100] min-w-[140px] py-1 overflow-hidden">
+            <div className="absolute left-0 top-full mt-1 bg-white rounded-xl shadow-xl border border-gray-100 z-[100] min-w-[140px] py-1 max-h-[40vh] overflow-y-auto">
               {calOptions.map(cal=>{
                 const selected = form.calId === cal.id;
                 return (
                   <button key={cal.id}
-                    onClick={()=>{ set("calId",cal.id); setCalDropOpen(false); }}
+                    onClick={()=>{ setForm(p=>({...p,calId:cal.id,team:cal.personal?"":cal.label})); setCalDropOpen(false); }}
                     className="w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-left hover:bg-gray-50 transition-colors"
                     style={{fontWeight: selected?700:400, color: selected?cal.color:"#374151"}}>
                     <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{background:cal.color}}/>
