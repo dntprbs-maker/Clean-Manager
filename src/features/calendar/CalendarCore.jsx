@@ -1135,7 +1135,7 @@ export function DetailSheet() {
             const payOut = fin.payMethod === "member_direct"
               ? (fin.memberPays||[]).reduce((s,p)=>s+Number(p.amount||0),0)
               : Number(fin.leaderPay?.amount||0);
-            const profit = Number(fin.revenue||0) - payOut - costsSum;
+            const profit = fin.revenue == null || fin.revenue === '' ? null : Number(fin.revenue) - payOut - costsSum;
             const won = n => `${Number(n||0).toLocaleString()}원`;
             return (
               <div className="mx-5 my-4 rounded-2xl border-[1.5px] border-blue-500 overflow-hidden">
@@ -1148,12 +1148,12 @@ export function DetailSheet() {
                 {!financeOpen && (
                   <div className="flex items-center justify-between px-3.5 py-3.5">
                     <span className="text-[13px] font-bold text-gray-500">오늘 현장 손익</span>
-                    <span className="text-[17px] font-black text-green-700">{won(profit)}</span>
+                    <span className="text-[17px] font-black text-green-700">{profit == null ? '청소비 입력 후 계산' : won(profit)}</span>
                   </div>
                 )}
                 {financeOpen && (
                   <div className="px-3.5 py-3.5 flex flex-col gap-2.5">
-                    <div className="flex justify-between text-sm"><span className="text-gray-500">청소비(매출)</span><span className="font-bold">{won(fin.revenue)}</span></div>
+                    <div className="flex justify-between text-sm"><span className="text-gray-500">청소비(매출)</span><span className="font-bold">{fin.revenue == null || fin.revenue === '' ? '미입력' : won(fin.revenue)}</span></div>
                     <div className="flex justify-between text-sm"><span className="text-gray-500">지급 방식</span><span className="font-bold bg-gray-100 px-2 py-0.5 rounded-full text-xs">{fin.payMethod==="member_direct"?"팀원 직접 지급":"팀장 일괄 지급"}</span></div>
                     {fin.payMethod==="member_direct" ? (
                       (fin.memberPays||[]).map((p,i)=>(
@@ -1173,7 +1173,7 @@ export function DetailSheet() {
                     )}
                     <div className="flex justify-between items-center bg-green-50 rounded-xl px-3 py-2.5">
                       <span className="text-green-800 font-extrabold text-[15px]">현장 손익(최종)</span>
-                      <span className="text-green-800 font-black">{won(profit)}</span>
+                      <span className="text-green-800 font-black">{profit == null ? '청소비 입력 후 계산' : won(profit)}</span>
                     </div>
                     <button onClick={handleEdit} disabled={!canEditEvent || isRegular}
                       className="mt-0.5 w-full py-2.5 rounded-xl bg-gray-900 text-white text-[13px] font-bold">금액 정보 수정</button>
