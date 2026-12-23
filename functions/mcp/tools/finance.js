@@ -29,7 +29,6 @@ export function financeSummary(finance = {}) {
 export function mergeEventFinance(previous, patch) {
   const next = { ...(previous || {}) };
   if (patch.revenue !== undefined) { const value=normalizeMoneyInput(patch.revenue,patch.revenueExpression,{label:'청소비',required:true});next.revenue=value.amount;next.revenueExpression=value.expression||null; }
-  if (next.revenue == null) throw Error('청소비가 아직 없습니다. 청소비를 먼저 입력하거나 revenue를 함께 넣어주세요.');
   if (patch.leaderPay) next.leaderPay = { ...next.leaderPay,...amountRow(patch.leaderPay,'팀장 지급액') };
   if (patch.memberPays) {
     const rows=patch.memberPays.map((row,index)=>{

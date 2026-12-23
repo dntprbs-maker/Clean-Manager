@@ -11,10 +11,23 @@ test('direct payment uses all member amounts while retaining inactive leader inf
 });
 test('invalid, negative, fractional, overflowing amounts and incomplete payees cannot save; zero and losses are valid',()=>{
  const base={revenue:350000,leaderPay:{amount:200000},payMethod:'leader_lump'};
- for(const revenue of ['',-1,'1.2','abc','9007199254740992'])assert.throws(()=>prepareEventFinance({...base,revenue}));
+ for(const revenue of [-1,'1.2','abc','9007199254740992'])assert.throws(()=>prepareEventFinance({...base,revenue}));
  assert.throws(()=>prepareEventFinance({...base,payMethod:'member_direct',memberPays:[]}));
  assert.throws(()=>prepareEventFinance({...base,payMethod:'member_direct',memberPays:[{employeeName:'',amount:10}]}));
  assert.throws(()=>prepareEventFinance({...base,payMethod:'member_direct',memberPays:[{employeeName:'A',amount:10},{employeeName:'A',amount:20}]}));
  assert.throws(()=>prepareEventFinance({...base,extraCosts:[{label:'',amount:10}]}));
  assert.equal(financeTotals(prepareEventFinance({...base,revenue:0})).profit,-200000);
+});
+
+test('missing revenue stays unknown while wages and payment metadata survive later revenue entry',()=>{
+ for(const revenue of ['',null,undefined]){
+ const first=prepareEventFinance({revenue,leaderPay:{amount:120000,status:'paid',paidAt:'keep'}});
+ assert.equal(first.revenue,null);
+ assert.equal(financeTotals(first).profit,null);
+ const reopened=JSON.parse(JSON.stringify(first));
+ const later=prepareEventFinance({...reopened,revenue:300000});
+ assert.deepEqual(later.leaderPay,first.leaderPay);
+ assert.equal(financeTotals(later).profit,180000);
+ }
+ assert.equal(financeTotals(prepareEventFinance({revenue:0,leaderPay:{amount:120000}})).profit,-120000);
 });

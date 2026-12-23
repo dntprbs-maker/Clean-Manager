@@ -10,8 +10,8 @@ const {initializeApp}=require('firebase-admin/app'),{getFirestore}=require('fire
 const db=getFirestore(initializeApp({projectId:'demo-clean-manager'},'finance-form'));
 const root='companies/qa_pagination';
 await db.doc(root+'/meta/readRevision').set({revision:2000});
-const browser=await puppeteer.launch({headless:true,args:['--window-position=-32000,-32000']});
-const page=await browser.newPage();await page.setViewport({width:430,height:1000,deviceScaleFactor:2});
+const browser=process.env.QA_APP_CDP ? await puppeteer.connect({browserURL:process.env.QA_APP_CDP}) : await puppeteer.launch({headless:true,args:['--window-position=-32000,-32000']});
+const page=process.env.QA_APP_CDP ? (await browser.pages())[0] : await browser.newPage();await page.setViewport({width:430,height:1000,deviceScaleFactor:2});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',message=>{if(message.type()==='error'&&message.text().includes('controlled input'))errors.push(message.text());});page.on('dialog',async d=>{throw Error('Unexpected dialog: '+d.message());});
 async function context(source){return page.evaluate(source=>{for(const el of document.querySelectorAll('*')){const k=Object.keys(el).find(k=>k.startsWith('__reactFiber$'));let f=k&&el[k];while(f){const ctx=f.memoizedProps?.value;if(ctx?.openModal)return new Function('ctx',source)(ctx);f=f.return;}}throw Error('Provider missing');},source);}
 const wait=text=>page.waitForFunction(text=>document.body.innerText.includes(text),{timeout:30000},text);
@@ -35,6 +35,20 @@ try{
  const docs=await db.collection(root+'/events').where('title','==',title).get();assert.equal(docs.size,1);const ref=docs.docs[0].ref,id=ref.id;
  const first=docs.docs[0].data();assert.equal(first.finance.revenue,350000);assert.equal(first.finance.leaderPay.amount,200000);assert.equal(first.finance.extraCosts[0].amount,10000);
  console.log('PASS collapsed/expanded real form; leader amount, extra cost and 140000 profit persist');
+ await opened(`ctx.openModal('2026-11-07',${JSON.stringify(id)});`);await click('청소비·정산 입력선택');
+ await fill('청소비','');await wait('청소비 입력 후 계산');await click('저장');await saved();
+ assert.equal((await ref.get()).data().finance.revenue,null);
+ assert.equal((await ref.get()).data().finance.leaderPay.amount,200000);
+ await opened(`ctx.openModal('2026-11-07',${JSON.stringify(id)});`);await click('청소비·정산 입력선택');
+ assert.equal(await page.$eval('input[aria-label="청소비"]',e=>e.value),'');
+ await fill('팀장 지급액','210000');await click('저장');await saved();
+ assert.equal((await ref.get()).data().finance.leaderPay.amount,210000);
+ await opened(`ctx.openModal('2026-11-07',${JSON.stringify(id)});`);await click('청소비·정산 입력선택');
+ await fill('청소비','350000');await click('저장');await saved();
+ assert.equal((await ref.get()).data().finance.leaderPay.amount,210000);
+ console.log('PASS missing revenue save/reopen/wage edit/later revenue retains wages');
+
+
  await opened(`ctx.openModal('2026-11-07',${JSON.stringify(id)});`);assert.equal(await page.$('input[aria-label="청소비"]'),null);
  await click('청소비·정산 입력선택');assert.equal(await page.$eval('input[aria-label="청소비"]',e=>e.value),'350,000');
  await click('팀원 직접 지급');await fill('팀원 1 이름','시험 팀원 A');await fill('팀원 1 지급액','100000');await click('+ 팀원 추가');await fill('팀원 2 이름','시험 팀원 B');await fill('팀원 2 지급액','80000');await wait('160,000원');
@@ -56,4 +70,4 @@ try{
  await page.evaluate(async()=>{const {endSession}=await import('/src/lib/appAuth.js');await endSession();});await login('01000001234');await opened("ctx.openModal('2026-11-07','event_000');");
  assert.equal(await page.$('section[aria-label="청소비·정산 입력"]'),null);assert.deepEqual(errors,[]);
  console.log('PASS ordinary staff cannot see financial editor; browser errors empty');
-}finally{await browser.close();await db.terminate();}
+}finally{if(process.env.QA_APP_CDP)browser.disconnect();else await browser.close();await db.terminate();}

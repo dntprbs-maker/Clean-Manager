@@ -58,7 +58,7 @@ export function EventFinanceAccordion({value,onChange,open,onToggle,users=[],err
         </div>)}
         <button type="button" onClick={()=>update({extraCosts:[...costs,{label:'',amount:''}]})} className="block text-xs text-blue-500 font-bold">+ 비용 추가</button>
       </div>
-      <div className="rounded-lg bg-blue-50 px-3 py-2"><div className="flex justify-between gap-2 text-sm font-bold text-blue-900"><span>예상 손익</span><output aria-label="예상 손익">{totals.profit.toLocaleString('ko-KR')}원</output></div>
+      <div className="rounded-lg bg-blue-50 px-3 py-2"><div className="flex justify-between gap-2 text-sm font-bold text-blue-900"><span>예상 손익</span><output aria-label="예상 손익">{totals.profit == null ? '청소비 입력 후 계산' : totals.profit.toLocaleString('ko-KR')+'원'}</output></div>
         <p className="text-[10px] text-gray-400 mt-1">청소비 − 지급액 − 추가 비용</p></div>
       <p className="flex items-center gap-1 text-[10px] text-gray-400"><LockKeyhole size={12}/>사장·관리팀만 표시</p>
       {error&&<p role="alert" className="text-xs text-red-600">{error}</p>}
