@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CHAT_FILE, downloadChatPhotos } from '../lib/chatFiles.js';
 import { randomUUID } from "node:crypto";
 import { getDb, getBucket } from "../lib/db.js";
+import { loadScopedEventSnapshots } from "../../lib/appScopedReads.js";
 import { expandRecurring } from "../../lib/appRecurrence.js";
 import { isOccurrenceDate, readEventTarget, writeEventTarget } from "../../lib/detachOccurrence.js";
 import { buildHubFeed } from "../../lib/hubFeed.js";
@@ -157,7 +158,11 @@ export function registerEventTools(server, companyId) {
   });
   // 기간 안의 (반복 전개된) 일정 + 팀 필터
   async function eventsInRange({ start, end, team }, agent) {
-    const snap = await eventsCol().get();
+    const snap = await loadScopedEventSnapshots(getDb(), companyId, {
+      ranges: [{ from: start, to: end }], eventIds: [],
+    });
+    // Preserve the original default Firestore document-name order.
+    snap.docs.sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
     const events = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .filter((e) => e.status !== "deleted");
