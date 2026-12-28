@@ -2740,14 +2740,14 @@ export function EventModal() {
           )}
         </div>
 
+        {/* 정산 비공개 메모는 정산란을 펼치지 않고도 바로 보이도록 정산란 바깥(바로 위)에 둔다. */}
+        {canMemo && <div className="mx-4 my-3"><SettlementMemo key={companyId+':'+editId} companyId={companyId}
+          eventId={editId} draft={memoDraft} onDraft={setMemoDraft}/></div>}
         {(isSuperAdmin(currentUser) || isAdminStaff(currentUser)) && <EventFinanceAccordion
           value={form.finance} open={financeOpen} users={users} error={errs.finance}
           onToggle={()=>setFinanceOpen(value=>!value)}
           onChange={finance=>{set('finance',finance);setFinanceDirty(true);setErrs(previous=>({...previous,finance:null}));}}
-        >
-          {canMemo && <SettlementMemo key={companyId+':'+editId} companyId={companyId}
-            eventId={editId} draft={memoDraft} onDraft={setMemoDraft}/>}
-        </EventFinanceAccordion>}
+        />}
 
         {/* 내용 */}
         <div className="flex gap-3 px-4 py-4 border-b border-gray-100">
