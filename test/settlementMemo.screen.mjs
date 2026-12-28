@@ -27,8 +27,10 @@ try{
  const title='청소비 입력 검증 '+Date.now();await page.type('input[placeholder="일정을 입력하세요."]',title);
  await click('팀배정');await click('입주청소팀');
  assert.equal(await page.$('input[aria-label="청소비"]'),null,'default collapsed');
+ const selector='textarea[aria-label="정산 비공개 메모"]';
+ await page.waitForSelector(selector);await page.type(selector,'PRIVATE-QA');
  await page.screenshot({path:'test/.artifacts/finance-accordion-collapsed.png'});
- await click('청소비·정산 입력선택');await page.type('textarea[aria-label="정산 비공개 메모"]','PRIVATE-QA');
+ await click('청소비·정산 입력선택');
  await fill('청소비','350000');await fill('팀장 지급액','200000');
  await click('+ 비용 추가');await fill('추가 비용 1 항목','주차비');await fill('추가 비용 1 금액','10000');await wait('140,000원');
  await page.screenshot({path:'test/.artifacts/finance-accordion-expanded.png'});
@@ -37,12 +39,12 @@ try{
  const first=docs.docs[0].data();assert.equal(first.finance.revenue,350000);assert.equal(first.finance.leaderPay.amount,200000);assert.equal(first.finance.extraCosts[0].amount,10000);
  console.log('PASS collapsed/expanded real form; leader amount, extra cost and 140000 profit persist');
  await announce(id,null);
- await opened(`ctx.openModal('${day}',${JSON.stringify(id)});`);await click('청소비·정산 입력선택');
+ await opened(`ctx.openModal('${day}',${JSON.stringify(id)});`);
  const memo=ref.collection('private').doc('settlement');
  assert.equal((await memo.get()).data().text,'PRIVATE-QA');
  assert.ok(!JSON.stringify(first).includes('PRIVATE-QA'));
- const selector='textarea[aria-label="정산 비공개 메모"]';
  await page.waitForFunction(sel=>document.querySelector(sel)?.value==='PRIVATE-QA',{},selector);
+ assert.equal(await page.$('input[aria-label="청소비"]'),null,'edit memo with settlement accordion collapsed');
  await page.focus(selector);await page.keyboard.press('End');await page.keyboard.type('-edited');
  await click('저장');await saved();
  assert.equal((await memo.get()).data().text,'PRIVATE-QA-edited');
