@@ -992,3 +992,14 @@ export const gcalMaintenance = onSchedule(
 );
 
 export { confirmMonthlySettlement } from "./lib/settlementApi.js";
+import { settlementMemo } from './lib/settlementMemo.js';
+
+export const eventSettlementMemo = onCall({region:REGION}, async request => {
+  const principal = await verifyAppPrincipal(db,request.auth?.token).catch(error => {
+    if (error instanceof AppAuthError) throw new HttpsError(error.code,error.message);
+    throw error;
+  });
+  if (principal.kind !== 'admin' || request.data?.companyId !== principal.user.companyId)
+    throw new HttpsError('permission-denied','회사 관리자만 사용할 수 있습니다.');
+  return settlementMemo(db,principal.user.companyId,request.data);
+});
