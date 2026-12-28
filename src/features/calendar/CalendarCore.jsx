@@ -1,3 +1,4 @@
+import { SettlementMemo, saveMemo } from '../../components/shared/SettlementMemo';
 import { EventFinanceAccordion } from '../../components/shared/EventFinanceAccordion';
 import { useBackLayer } from '../../hooks/useBackLayer';
 import { prepareEventFinance } from '../../lib/eventFinance';
@@ -949,7 +950,7 @@ export function CalendarView() {
 
 // ── 이벤트 상세 Bottom Sheet ──────────────────────────────────────
 export function DetailSheet() {
-  const { detEv, setDetEv, deleteEvent, deleteEventScoped, openModal, openCopyModal, fieldReportEv, setFieldReportEv, modal, currentUser, cals, updateLeaderComment, reports, isDemo, teams } = useC();
+  const { companyId, detEv, setDetEv, deleteEvent, deleteEventScoped, openModal, openCopyModal, fieldReportEv, setFieldReportEv, modal, currentUser, cals, updateLeaderComment, reports, isDemo, teams } = useC();
   const [vis,setVis]=useState(false);
   const [commentDraft, setCommentDraft] = useState("");
   const [savedComment, setSavedComment] = useState("");
@@ -1129,6 +1130,8 @@ export function DetailSheet() {
           {/* 정산 정보 — 사장·관리팀만, 이 일정에 금액 정보(finance)가 입력돼 있을 때만 표시.
               기본은 접힘(최종 손익 1줄만) — 매출액은 접힌 상태에서 안 보이게 숨겨 달라는
               요청(2026-10-30)에 따라 펼쳐야만 상세 금액이 보인다. */}
+          {!isDemo && isSuperAdmin(currentUser) && detEv.id && <SettlementMemo
+            key={companyId+':'+detEv.id} companyId={companyId} eventId={detEv.id}/>}
           {detEv.finance && (isSuperAdmin(currentUser) || isAdminStaff(currentUser)) && (() => {
             const fin = detEv.finance;
             const costsSum = (fin.extraCosts||[]).reduce((s,c)=>s+Number(c.amount||0),0);
@@ -2196,7 +2199,7 @@ function useKeyboardInset() {
 }
 
 export function EventModal() {
-  const { modal, closeModal, openCopyModal, addEvent, updateEvent, updateEventScoped, deleteEvent, events, cals: allCals, visibleCals: cals, teams, titleRule, typeKeywords, companyId, reports, companyDoc, currentUser, users, setFieldReportEv, eventModalGuardRef } = useC();
+  const { isDemo, modal, closeModal, openCopyModal, addEvent, updateEvent, updateEventScoped, deleteEvent, events, cals: allCals, visibleCals: cals, teams, titleRule, typeKeywords, companyId, reports, companyDoc, currentUser, users, setFieldReportEv, eventModalGuardRef } = useC();
   const keyboardInset = useKeyboardInset();
   const { open, date, editId, scope, instanceEv, copyFrom } = modal;
   const isCopy = !editId && !!copyFrom;
@@ -2219,6 +2222,8 @@ export function EventModal() {
   const [step,setStep]=useState("paste");
   const [exitConfirm,setExitConfirm]=useState(false);
   const [financeOpen,setFinanceOpen]=useState(false);
+  const [memoDraft,setMemoDraft]=useState(null);
+  const canMemo=!isDemo && isSuperAdmin(currentUser) && (!scope || scope==='all');
   const [financeDirty,setFinanceDirty]=useState(false);
   const origForm=useRef(null);
   const tRef=useRef(null);
@@ -2227,7 +2232,7 @@ export function EventModal() {
     const modes = reminderModes(previous);
     return { ...previous, reminderModes: checked ? [...modes, mode] : modes.filter(item => item !== mode) };
   });
-  const isDirty=()=>origForm.current && JSON.stringify(form)!==JSON.stringify(origForm.current);
+  const isDirty=()=>!!memoDraft || origForm.current && JSON.stringify(form)!==JSON.stringify(origForm.current);
   const tryClose=()=>{ if(isDirty() || pasteText.trim() || imgFile) setExitConfirm(true); else closeModal(); };
   useBackLayer(open && exitConfirm, () => setExitConfirm(false), 100);
   useBackLayer(open && calDropOpen, () => setCalDropOpen(false), 40);
@@ -2254,6 +2259,7 @@ export function EventModal() {
     if(open){
       // 복사본은 원본 값으로 채우되 editId가 없어 저장 시 새 일정으로 등록된다
       const initForm = editEv ? {...blank(editEv.start || date),...editEv} : isCopy ? copyOf(copyFrom) : blank(date);
+      setMemoDraft(null);
       setForm(initForm);
       setReminderPreviewNow(Date.now());
       setReminderOpen(false);
@@ -2303,6 +2309,18 @@ export function EventModal() {
   };
   const [uploading, setUploading] = useState(false);
   const submit = async () => {
+    if (editId && canMemo && memoDraft && JSON.stringify(form)===JSON.stringify(origForm.current)) {
+      setUploading(true);
+      try {
+        await saveMemo(companyId,editId,memoDraft.text,memoDraft.revision);
+        closeModal();
+      } catch {
+        alert("메모를 저장하지 못했습니다. 입력 내용을 보관하고 일정을 다시 열어 최신 메모를 확인해 주세요.");
+      } finally {
+        setUploading(false);
+      }
+      return;
+    }
     if (!validate()) return;
     // 복사본은 원본 날짜 그대로 열리므로, 날짜를 안 바꾸고 저장하면 같은 날 같은 일정이
     // 두 개 생긴다. 진짜 그럴 의도인지 저장 직전에 한 번만 확인한다.
@@ -2336,6 +2354,13 @@ export function EventModal() {
         }
       } else {
         await addEvent({ ...finalForm, _id: evId });
+      }
+      if(canMemo && memoDraft && (memoDraft.revision || memoDraft.text)) {
+        try {
+          await saveMemo(companyId,evId,memoDraft.text,memoDraft.revision);
+        } catch {
+          alert("일정은 저장됐지만 비공개 메모는 저장하지 못했습니다. 일정을 다시 열어 최신 메모를 확인하고 수정해 주세요.");
+        }
       }
       closeModal();
     } catch(e) {
@@ -2719,7 +2744,10 @@ export function EventModal() {
           value={form.finance} open={financeOpen} users={users} error={errs.finance}
           onToggle={()=>setFinanceOpen(value=>!value)}
           onChange={finance=>{set('finance',finance);setFinanceDirty(true);setErrs(previous=>({...previous,finance:null}));}}
-        />}
+        >
+          {canMemo && <SettlementMemo key={companyId+':'+editId} companyId={companyId}
+            eventId={editId} draft={memoDraft} onDraft={setMemoDraft}/>}
+        </EventFinanceAccordion>}
 
         {/* 내용 */}
         <div className="flex gap-3 px-4 py-4 border-b border-gray-100">

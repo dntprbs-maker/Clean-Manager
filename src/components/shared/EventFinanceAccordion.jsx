@@ -11,7 +11,7 @@ function MoneyInput({label,value,expression,onChange}) {
   </div>;
 }
 
-export function EventFinanceAccordion({value,onChange,open,onToggle,users=[],error}) {
+export function EventFinanceAccordion({value,onChange,open,onToggle,users=[],error,children}) {
   const id=useId();
   const finance=value||{revenue:'',payMethod:'leader_lump',leaderPay:{amount:''},memberPays:[],extraCosts:[]};
   const update=patch=>onChange({...finance,...patch});
@@ -27,6 +27,7 @@ export function EventFinanceAccordion({value,onChange,open,onToggle,users=[],err
     </button>
     {!open&&<p className="px-3 pb-3 text-xs text-gray-400">{value?'입력한 금액이 저장되어 있습니다. 펼쳐서 확인하세요.':'필요할 때 펼쳐서 입력하세요'}</p>}
     {open&&<div id={id} className="px-3 pb-3 space-y-3">
+      {children}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
         <div className="text-sm">청소비<p className="mt-0.5 text-[10px] text-gray-400">고객에게 받을 금액</p></div>
         <MoneyInput label="청소비" value={finance.revenue} expression={finance.revenueExpression} onChange={(revenue,revenueExpression)=>update({revenue,revenueExpression:revenueExpression||null})}/>
