@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CHAT_FILE, downloadChatPhotos } from '../lib/chatFiles.js';
 import { randomUUID } from "node:crypto";
 import { getDb, getBucket } from "../lib/db.js";
-import { rangeSources } from "../lib/rangeSources.js";
+import { scheduleSnapshot, invalidateSchedule } from "../lib/scheduleSnapshot.js";
 import { expandRecurring } from "../../lib/appRecurrence.js";
 import { isOccurrenceDate, readEventTarget, writeEventTarget } from "../../lib/detachOccurrence.js";
 import { buildHubFeed } from "../../lib/hubFeed.js";
@@ -158,14 +158,13 @@ export function registerEventTools(server, companyId) {
   });
   // 기간 안의 (반복 전개된) 일정 + 팀 필터
   async function eventsInRange({ start, end, team }, agent) {
-    const snap = await rangeSources(getDb(), companyId, start, end);
+    const { docs, teams: teamByCal } = await scheduleSnapshot(getDb(), companyId, start, end);
     // Preserve the original default Firestore document-name order.
-    snap.docs.sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
-    const events = snap.docs
+    docs.sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
+    const events = docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .filter((e) => e.status !== "deleted");
     const expanded = expandRecurring(events, { start, end });
-    const teamByCal = await loadTeamNameByCalId(companyId);
     const inRange = expanded.filter((ev) => {
       const evEnd = ev.end || ev.start;
       return ev.start <= end && evEnd >= start;
@@ -291,6 +290,7 @@ export function registerEventTools(server, companyId) {
       if (uploadedPhotos) data.photos = uploadedPhotos;
       if (test) data.mcpTest = true;
       await docRef.set(data);
+      invalidateSchedule(getDb(), companyId);
       return ok({ id: docRef.id, ...data, ...(data.photos ? { photos: publicPhotos(data.photos) } : {}) });
     }
   );
@@ -404,6 +404,7 @@ export function registerEventTools(server, companyId) {
           return { id: target.ref.id, next };
         });
         const { id, next } = saved;
+        invalidateSchedule(getDb(), companyId);
         return ok({
           id, occurrenceDate,
           updated: { ...next, ...(next.photos ? { photos: publicPhotos(next.photos) } : {}) },
@@ -436,6 +437,7 @@ export function registerEventTools(server, companyId) {
         await writeEventTarget(transaction, target, { photos: all, mcpUpdatedBy: audit(extra?.agent) });
         return { id: target.ref.id, photos: all };
       });
+      invalidateSchedule(getDb(), companyId);
       return ok({ eventId: saved.id, occurrenceDate, photos: publicPhotos(saved.photos), added: uploaded.length });
     } catch (error) {
       return err(`사진 첨부 실패: ${error.message}`);
@@ -475,6 +477,7 @@ export function registerEventTools(server, companyId) {
           transaction.set(ref, { photos: next, mcpUpdatedBy: audit(extra?.agent) }, { merge: true });
           return next;
         });
+        invalidateSchedule(getDb(), companyId);
         return ok({ eventId, photos: publicPhotos(result), storageFilesDeleted: false });
       } catch (error) { return err(`사진 변경 실패: ${error.message}`); }
     });
@@ -513,6 +516,7 @@ export function registerEventTools(server, companyId) {
         if (scope === "instance") tx.update(ref, { [`exceptions.${date}._deleted`]: true });
         else tx.delete(ref);
       });
+      invalidateSchedule(getDb(), companyId);
       return ok({ eventId, scope, date, backupId: backup.id, deleted: true });
     } catch (e) { return err("삭제 실패: " + e.message); }
   });

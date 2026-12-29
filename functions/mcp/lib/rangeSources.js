@@ -21,11 +21,11 @@ function apply(rules, doc) {
 
 // Fence before reading sources. Delayed trigger deliveries are replayed next time.
 // Server-only, rebuildable index; never use it to return an event or its permissions.
-async function timingRules(db, company, col) {
+async function timingRules(db, company, col, knownHead) {
   const stream = db.doc('appAuthReadStreams/' + company);
   const cache = stream.collection('indexes').doc('mcpRecurrenceV1');
   const [head, saved] = await Promise.all([
-    db.doc('companies/' + company + '/meta/readRevision').get(), cache.get(),
+    knownHead ?? db.doc('companies/' + company + '/meta/readRevision').get(), cache.get(),
   ]);
   const { revision, journalVersion } = head.data() || {};
   const usable = journalVersion === 1 && Number.isSafeInteger(revision);
@@ -59,12 +59,12 @@ async function timingRules(db, company, col) {
   return result;
 }
 
-export async function rangeSources(db, company, start, end) {
+export async function rangeSources(db, company, start, end, knownHead) {
   const col = db.collection('companies/' + company + '/events');
   const [starts, overlaps, rules] = await Promise.all([
     col.where('start', '>=', start).where('start', '<=', end).get(),
-    col.where('end', '>=', start).where('start', '<=', end).get(),
-    timingRules(db, company, col),
+    col.where('end', '>=', start).where('start', '<', start).get(),
+    timingRules(db, company, col, knownHead),
   ]);
   const byId = new Map([...starts.docs, ...overlaps.docs].map(d => [d.id, d]));
   const ids = new Set(expandRecurring(rules, { start, end }).map(e => e.id));
