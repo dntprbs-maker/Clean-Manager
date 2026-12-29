@@ -2,12 +2,14 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerEventTools } from "./tools/events.js";
 import { registerEmployeeTools } from "./tools/employees.js";
 import { registerTeamTools } from "./tools/teams.js";
-import { registerFinanceTools } from "./tools/finance.js";
+import { registerFinanceTools, registerMemoTools } from "./tools/finance.js";
 import { SCOPES, hasScope } from "./lib/agents.js";
 import { err } from "./lib/toolResult.js";
 
 // 도구별 필요 권한. 여기 없는 도구(직원·팀 관리)는 전부 admin 권한이 필요하다.
 export const TOOL_SCOPES = {
+  get_settlement_memo: SCOPES.ADMIN,
+  set_settlement_memo: SCOPES.ADMIN,
   get_event_finance: SCOPES.FINANCE_READ,
   set_event_finance: SCOPES.FINANCE_WRITE,
   attach_event_photos: SCOPES.WRITE,
@@ -40,6 +42,7 @@ export function createMcpServer(companyId, agent) {
   };
   registerEventTools(server, companyId);
   registerFinanceTools(server, companyId);
+  registerMemoTools(server, companyId);
   registerEmployeeTools(server, companyId);
   registerTeamTools(server, companyId);
   return server;
