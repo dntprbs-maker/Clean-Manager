@@ -22,7 +22,7 @@
 | 덱스D (Codex 데스크톱) | `dexd` | `bearer_token_env_var` 또는 `codex mcp login` | 〃 |
 | 기존 패스프레이즈 연결 | `owner` | OAuth | 위 + 직원·팀 관리(admin) — **하위 호환용** |
 
-- **삭제:** AI는 `request_event_deletion`(요청 등록)만 가능합니다. 일정은 그대로 남고, 관리자가 `node scripts/mcp-agent.mjs approve <요청ID>`를 직접 실행해야 실제 삭제됩니다. 기존 `delete_event` 도구는 없앴습니다.
+- **삭제:** 일반 AI는 `request_event_deletion`(요청 등록)만 가능합니다. 일정은 그대로 남고, 관리자가 `node scripts/mcp-agent.mjs approve <요청ID>`를 직접 실행해야 실제 삭제됩니다. 유진(dexd)과 지안(jian)은 events:delete 권한이 있을 때만 사장님의 개별 삭제 지시에 따라 delete_event를 사용합니다. 원본 제목·시작일 및 단건·반복 전체·한 회차를 대조하고 mcpEventDeletionBackups에 복구용 원본을 함께 보관합니다.
 - **시험 일정:** `create_event`에 `test: true` → 제목 앞에 `[MCP시험]`, `mcpTest: true` 저장, **직원 푸시 알림 안 보냄**. `search_events`의 `onlyTest: true`로 시험 일정만 찾을 수 있습니다.
 - **반복 일정 한 회차 수정:** `list_events` 또는 `search_events` 결과의 `id`와 원래 날짜인 `occurrenceDate`를 `update_event` 또는 `attach_event_photos`에 전달합니다. 해당 회차는 고유 ID를 가진 단건 일정으로 분리되어 이후 반복 원본의 전체 수정에 포함되지 않습니다. 이후에는 응답의 `id` 또는 `eventId`로 단건 일정을 조회·수정합니다. 날짜를 생략하면 전달한 ID의 일정에 적용됩니다.
 - 등록·수정 시 `mcpCreatedBy` / `mcpUpdatedBy`(AI 이름·시각)를 일정 문서에 남깁니다.
