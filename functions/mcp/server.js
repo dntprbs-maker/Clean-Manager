@@ -23,6 +23,7 @@ export const TOOL_SCOPES = {
   list_teams: SCOPES.READ,
   create_event: SCOPES.WRITE,
   update_event: SCOPES.WRITE,
+  delete_event: "events:delete",
   request_event_deletion: SCOPES.DELETE_REQUEST,
 };
 
@@ -33,6 +34,7 @@ export function createMcpServer(companyId, agent) {
   const server = new McpServer({ name: "clean-manager", version: "1.4.0" }, { capabilities: {} });
   const register = server.registerTool.bind(server);
   server.registerTool = (name, config, handler) => {
+    if (name === "delete_event" && !["dexd", "jian"].includes(agent?.agentId)) return undefined;
     const need = TOOL_SCOPES[name] || SCOPES.ADMIN;
     if (!hasScope(agent, need)) return undefined;
     return register(name, config, async (args, extra) => {
