@@ -50,6 +50,7 @@ export function createFakeDb() {
           if (op === "in") return value.includes(v);
           if (op === ">=") return v !== undefined && v >= value;
           if (op === "<=") return v !== undefined && v <= value;
+          if (op === ">") return v > value;
           if (op === "<") return v !== undefined && v < value;
           throw new Error(`unsupported op ${op}`);
         });
@@ -67,6 +68,7 @@ export function createFakeDb() {
 
   const db = {
     _store: store,
+    getAll: (...refs) => Promise.all(refs.map(ref => ref.get())),
     failNextBatchCommit(n = 1) { failNextBatch = n; },
     collection: collectionRef,
     doc: (path) => docRef(path),
