@@ -1,3 +1,4 @@
+import { insideWindow } from './cacheWindow.js';
 // Projected, account-scoped application snapshots survive process termination.
 // This cache is display-only: server confirmation remains required for money.
 const DB = 'clean-manager-schedule-v1';
@@ -32,7 +33,24 @@ function database() {
   }).catch(() => null);
   return opened;
 }
+export async function pruneScheduleCache() {
+  try {
+    const db=await database();
+    if (!db) return;
+    await new Promise(resolve=>{
+      const tx=db.transaction(STORE,'readwrite');
+      const store=tx.objectStore(STORE);
+      const keys=store.getAllKeys();
+      keys.onsuccess=()=>{
+        for(const key of keys.result) if(!insideWindow(key)) store.delete(key);
+      };
+      tx.oncomplete=tx.onerror=tx.onabort=resolve;
+    });
+  } catch { /* No durable cache available. */ }
+}
 export async function readScheduleCache(key) {
+  await pruneScheduleCache();
+  if(!insideWindow(key)) return null;
   try {
     const db = await database();
     if (!db) return null;
@@ -45,7 +63,7 @@ export async function readScheduleCache(key) {
 }
 export async function writeScheduleCache(key, data) {
   try {
-    if (!localStorage.getItem('loginUser')) return false;
+    if (!insideWindow(key) || !localStorage.getItem('loginUser')) return false;
     const db = await database();
     if (!db) return false;
     return await new Promise(resolve => {
