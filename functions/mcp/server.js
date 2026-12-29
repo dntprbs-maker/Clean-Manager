@@ -1,3 +1,4 @@
+import { withReadUsage, identifyProgramReadUsage } from "./lib/readUsage.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerEventTools } from "./tools/events.js";
 import { registerEmployeeTools } from "./tools/employees.js";
@@ -37,10 +38,11 @@ export function createMcpServer(companyId, agent) {
     if (name === "delete_event" && !["dexd", "jian"].includes(agent?.agentId)) return undefined;
     const need = TOOL_SCOPES[name] || SCOPES.ADMIN;
     if (!hasScope(agent, need)) return undefined;
-    return register(name, config, async (args, extra) => {
+    return register(name, config, withReadUsage("mcp", async (args, extra) => {
+      identifyProgramReadUsage({ companyId, agent, operation: name });
       if (!hasScope(agent, need)) return err(`권한이 없습니다 (${need}).`);
       return handler(args, { ...extra, agent });
-    });
+    }));
   };
   registerEventTools(server, companyId);
   registerFinanceTools(server, companyId);
