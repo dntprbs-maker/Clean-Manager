@@ -20,7 +20,7 @@ function querySpy(initial = {}) {
       const docs = [...documents.keys()].filter(p => p.slice(0, p.lastIndexOf('/')) === path).map(snapshot).filter(d => filters.every(({ field, op, value }) => {
         const actual = d.data()[field];
         if (actual === undefined) return false;
-        return op === '>=' ? actual >= value : op === '<' ? actual < value : op === '<=' ? actual <= value : op === 'in' ? value.includes(actual) : op === '==' ? actual === value : assert.fail('unexpected query operator');
+        return op === '>=' ? actual >= value : op === '<=' ? actual <= value : op === 'in' ? value.includes(actual) : op === '==' ? actual === value : assert.fail('unexpected query operator');
       }));
       calls.push({ type: 'query', path, filters, count: docs.length, ids: docs.map(d => d.id) });
       return { docs, size: docs.length, empty: docs.length === 0 };
@@ -49,7 +49,7 @@ test('normal range unions starts, overlapping ends and all recurrence sources wi
   assert.deepEqual(result.docs.map(d => d.id).sort(), ['duplicate', 'long', 'movedFromFuture', 'noEnd', 'oldRepeat']);
   assert.equal(db.calls.length, 3);
   assert.ok(db.calls.every(c => c.type === 'query' && c.filters.length > 0));
-  assert.equal(db.calls.reduce((n, c) => n + c.count, 0), 6, 'starts and overlaps are disjoint; recurrence union can still overlap');
+  assert.equal(db.calls.reduce((n, c) => n + c.count, 0), 7, 'only matching candidate documents read, including expected union duplicates');
   assert.ok(db.calls.every(c => c.ids.every(id => !id.startsWith('irrelevant'))));
 });
 

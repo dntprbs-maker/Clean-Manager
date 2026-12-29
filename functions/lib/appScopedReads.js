@@ -106,7 +106,7 @@ export async function loadScopedEventSnapshots(db, companyId, scope) {
   const snapshots = await Promise.all([
     ...candidateReadRanges(scope).flatMap(range => [
       col.where('start', '>=', range.from).where('start', '<=', range.to).get(),
-      col.where('end', '>=', range.from).where('start', '<', range.from).get(),
+      col.where('end', '>=', range.from).where('start', '<=', range.to).get(),
     ]),
     col.where('repeat', 'in', REPEATS).get(),
   ]);
