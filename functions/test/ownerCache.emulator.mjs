@@ -5,6 +5,12 @@ import { recordAppReadChange } from '../lib/appReadChanges.js';
 import { findAgentByKey, loadAgent } from '../mcp/lib/agents.js';
 import { randomUUID } from 'node:crypto';
 if(!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST)) throw Error('local only');
+const rows = [];
+const info = console.info;
+console.info = line => {
+  if (typeof line === 'string' && line.includes('clean_manager_read_usage')) rows.push(JSON.parse(line));
+  else info(line);
+};
 const db=getFirestore();
 const id=randomUUID();
 const company='c'+id;
@@ -45,6 +51,12 @@ const change=async(key,value)=>{
 };
 const initial=await read(owner);
 assert.equal(initial.events.length,1);
+assert.equal(rows.at(-1).accountId, owner.uid);
+assert.ok(rows.at(-1).documentReads > 0);
+const before = rows.length;
+await Promise.all([read(other), read(staff)]);
+assert.equal(rows.length, before + 2);
+assert.deepEqual(new Set(rows.slice(before).map(r => r.accountId)), new Set([other.uid, staff.uid]));
 assert.equal((await read(other)).events.length,0);
 assert.equal((await read(staff)).events.length,0);
 assert.equal((await read(owner,{knownRevision:0,scopeKey:initial.scopeKey})).notModified,true);
@@ -67,3 +79,12 @@ await db.doc('admins/'+owner.uid).update({authVersion:'changed'});
 await assert.rejects(read(owner),{code:'unauthenticated'});
 console.log('PASS delta-only add/edit/delete/move and revoked login');
 await db.terminate();
+
+console.info = info;
+assert.equal(rows.at(-1).status, 'error');
+assert.equal(rows.at(-1).accountId, null);
+assert.ok(rows.some(r => r.source === 'appAccount' && r.status === 'error' && r.accountId === staff.uid));
+assert.ok(rows.some(r => r.source === 'appReadData' && r.status === 'ok' && r.companyId === company));
+assert.ok(rows.every(r => r.unmeasuredReadCalls === 0));
+assert.doesNotMatch(JSON.stringify(rows), /edited|password|local|fake/);
+console.log('PASS verified account usage, concurrent separation and revoked credentials');
