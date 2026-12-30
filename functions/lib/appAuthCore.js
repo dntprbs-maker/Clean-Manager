@@ -218,20 +218,32 @@ export async function manageCompanyAI(db, principal, input) {
   if (principal.kind!=='admin' || !companyId || !uid)
     fail('permission-denied','회사 사장만 AI 연결을 관리할 수 있습니다.');
   const col=db.collection('mcpCompanyAgents');
-  if (input.action==='aiRevoke') {
+  const change=input.action==='aiPermissions';
+  const choices=['create','update','delete'];
+  const permissions=input.permissions ?? [];
+  if ((change || input.action==='aiCreate') &&
+      ((change && !Array.isArray(input.permissions)) || !Array.isArray(permissions) ||
+       permissions.length>3 || permissions.some(p=>!choices.includes(p))))
+    fail('invalid-argument','일정 권한을 확인해 주세요.');
+  if (change || input.action==='aiRevoke') {
     if (!/^org_[a-f0-9]{32}$/.test(input.id)) fail('invalid-argument','연결을 확인해 주세요.');
     const ref=col.doc(input.id);
     await db.runTransaction(async tx=>{
       const row=(await tx.get(ref)).data();
-      if (!row?.managed || row.companyId!==companyId || row.ownerUid!==uid)
-        fail('permission-denied','이 연결을 해제할 수 없습니다.');
+      if (row?.managed!==true || row.companyId!==companyId || row.ownerUid!==uid)
+        fail('permission-denied','이 연결을 관리할 수 없습니다.');
+      if(change){
+        if(row.enabled!==true) fail('failed-precondition','해제된 연결입니다.');
+        tx.update(ref,{permissions,permissionsUpdatedAt:new Date().toISOString()});
+        return;
+      }
       tx.update(ref,{enabled:false,revokedAt:new Date().toISOString()});
     });
-    return {revoked:true};
+    return change ? {id:input.id,permissions} : {revoked:true};
   }
   const snap=await col.where('ownerUid','==',uid).get();
   const links=snap.docs.filter(d=>d.data().companyId===companyId && d.data().enabled===true)
-    .map(d=>({id:d.id,label:d.data().label}));
+    .map(d=>({id:d.id,label:d.data().label,permissions:choices.filter(p=>Array.isArray(d.data().permissions)&&d.data().permissions.includes(p))}));
   if(input.action==='aiList') return {links};
   const label=typeof input.label==='string'?input.label.trim():'';
   if(input.action!=='aiCreate'||!label||label.length>40||links.some(l=>l.label===label))
@@ -239,6 +251,6 @@ export async function manageCompanyAI(db, principal, input) {
   const id='org_'+randomUUID().replaceAll('-','');
   const key='cmk_org_'+randomBytes(32).toString('base64url');
   await col.doc(id).set({managed:true,companyId,ownerUid:uid,label,keyHash:hash(key),
-    scopes:['events:read'],enabled:true,createdAt:new Date().toISOString()});
-  return {id,label,key};
+    permissions,scopes:['events:read'],enabled:true,createdAt:new Date().toISOString()});
+  return {id,label,key,permissions};
 }

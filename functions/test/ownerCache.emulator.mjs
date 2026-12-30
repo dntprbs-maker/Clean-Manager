@@ -28,16 +28,26 @@ for(const a of [owner,other,staff]){
   await db.doc((cmk==='admin'?'admins/':'staffs/')+cmid).set(profile);
   if(cmk==='staff')await db.doc(root+'/users/'+cmid).set(profile);
 }
-for(const action of ['aiCreate','aiList','aiRevoke'])
+for(const action of ['aiCreate','aiList','aiRevoke','aiPermissions'])
   await assert.rejects(account(staff,action,{companyId:company,label:'fake'}),{code:'permission-denied'});
 const link=await account(owner,'aiCreate',{companyId:other.token.cmCompany,label:'reader',scopes:['admin']});
 const agent=await findAgentByKey(link.key);
 assert.equal(agent.companyId,company);
 assert.deepEqual(agent.scopes,['events:read']);
 assert.deepEqual((await account(other,'aiList')).links,[]);
-assert.deepEqual((await account(owner,'aiList')).links,[{id:link.id,label:'reader'}]);
+assert.deepEqual((await account(owner,'aiList')).links,[{id:link.id,label:'reader',permissions:[]}]);
+const setRights=(auth,permissions)=>account(auth,'aiPermissions',{id:link.id,permissions});
+await assert.rejects(setRights(other,['delete']),{code:'permission-denied'});
+await assert.rejects(setRights(owner,['admin']),{code:'invalid-argument'});
+await setRights(owner,['create','update','delete']);
+assert.deepEqual((await findAgentByKey(link.key)).scopes,['events:read','events:create','events:update','events:delete']);
+await setRights(owner,[]);
+assert.deepEqual((await loadAgent(link.id)).scopes,['events:read']);
+const writer=await account(owner,'aiCreate',{label:'writer',permissions:['update']});
+assert.deepEqual((await findAgentByKey(writer.key)).scopes,['events:read','events:update']);
 await assert.rejects(account(other,'aiRevoke',{id:link.id}),{code:'permission-denied'});
 await account(owner,'aiRevoke',{id:link.id});
+await assert.rejects(setRights(owner,['delete']),{code:'failed-precondition'});
 assert.equal(await loadAgent(link.id),null);
 assert.equal(await findAgentByKey(link.key),null);
 console.log('PASS owner-only create/list/revoke, tenant, key, OAuth');

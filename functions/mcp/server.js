@@ -28,6 +28,13 @@ export const TOOL_SCOPES = {
   request_event_deletion: SCOPES.DELETE_REQUEST,
 };
 
+const companyTools = new Map([
+  ['list_events', SCOPES.READ], ['search_events', SCOPES.READ], ['get_event', SCOPES.READ],
+  ['create_event','events:create'], ['update_event','events:update'],
+  ['attach_event_photos','events:update'], ['replace_event_photo','events:update'],
+  ['remove_event_photo','events:update'], ['delete_event','events:delete'],
+]);
+
 // 요청마다 새 McpServer 인스턴스를 만든다 (stateless 모드 — Cloud Functions 인스턴스가
 // 여러 개/휘발성이라 세션을 유지하지 않는 편이 단순하고 안전함).
 // agent: 인증 단계에서 확인된 AI(누구인지·권한). 권한 없는 도구는 목록에서도 숨긴다.
@@ -35,14 +42,15 @@ export function createMcpServer(companyId, agent) {
   const server = new McpServer({ name: "clean-manager", version: "1.4.0" }, { capabilities: {} });
   const register = server.registerTool.bind(server);
   server.registerTool = (name, config, handler) => {
-    if (name === "delete_event" && !["dexd", "jian"].includes(agent?.agentId)) return undefined;
+    if (!agent?.managed && name === "delete_event" && !["dexd", "jian"].includes(agent?.agentId)) return undefined;
     if (agent?.managed && (agent.companyId !== companyId ||
-        !['list_events','search_events','get_event'].includes(name))) return undefined;
-    const need = TOOL_SCOPES[name] || SCOPES.ADMIN;
+        !companyTools.has(name))) return undefined;
+    const need = agent?.managed ? companyTools.get(name) : TOOL_SCOPES[name] || SCOPES.ADMIN;
     if (!hasScope(agent, need)) return undefined;
     return register(name, config, withReadUsage("mcp", async (args, extra) => {
       identifyProgramReadUsage({ companyId, agent, operation: name });
       if (!hasScope(agent, need)) return err(`권한이 없습니다 (${need}).`);
+      if (agent?.managed && args?.eventId?.includes('/')) return err('일정 번호를 확인하세요.');
       return handler(args, { ...extra, agent });
     }));
   };

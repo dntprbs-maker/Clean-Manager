@@ -59,7 +59,11 @@ async function resolveAgent(doc) {
   const owner=admin.data();
   if (!company.exists || company.data().status==='deleted' || !owner?.pw ||
       owner.status==='deleted' || owner.companyId!==a.companyId) return null;
-  return {...basic, companyId:a.companyId, managed:true, scopes:[SCOPES.READ]};
+  const scopes=[SCOPES.READ];
+  for(const action of ['create','update','delete']){
+    if(Array.isArray(a.permissions) && a.permissions.includes(action)) scopes.push('events:'+action);
+  }
+  return {...basic, companyId:a.companyId, managed:true, scopes};
 }
 
 // 토큰에 기록된 agentId → 현재 권한 (토큰 발급 후 권한을 줄이거나 끄면 즉시 반영되도록 매번 조회)
