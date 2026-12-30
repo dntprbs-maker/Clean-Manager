@@ -12,15 +12,29 @@ import { handleSharedSchedule } from './sharedSchedule.js';
 import { getMemberships, isAdminStaff, isLeaderOf } from './membership.js';
 import { prepareScopedRead, readScopeKey, normalizeReadScope, loadScopedEventSnapshots, loadScopedReportSnapshots, ScopedReadError, widgetErrorStatus, widgetEvent, projectWidgetRange, mayReadFullReportLedger } from './appScopedReads.js';
 
+import { trackedFirestore, withReadUsage, identifyReadUsage } from '../mcp/lib/readUsage.js';
+
+const usageOnCall = (name, options, handler) => onCall(options, withReadUsage(name, handler));
+const usageOnRequest = (name, options, handler) => onRequest(options, withReadUsage(name, handler));
+
 if (!getApps().length) initializeApp();
-const service = createAppAuthService({ db: getFirestore(), issueToken: (uid, claims) => getAuth().createCustomToken(uid, claims) });
+const appDb = trackedFirestore(getFirestore());
+const service = createAppAuthService({ db: appDb, issueToken: (uid, claims) => getAuth().createCustomToken(uid, claims) });
 export const verifyLiveAppSession = async (request, options) => {
   if (!request.auth) throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
-  try { return await verifyAppPrincipal(getFirestore(), request.auth.token, options); }
+  try {
+    const principal = await verifyAppPrincipal(appDb, request.auth.token, options);
+    identifyReadUsage(principal);
+    return principal;
+  }
   catch (e) { throw new HttpsError(e.code || 'unauthenticated', e.message); }
 };
-export const appAuth = onCall({ region: 'asia-northeast3', maxInstances: 5 }, async request => {
-  try { return await service(request.data, request.auth, request.rawRequest.ip); }
+export const appAuth = usageOnCall('appAuth', { region: 'asia-northeast3', maxInstances: 5 }, async request => {
+  try {
+    const result = await service(request.data, request.auth, request.rawRequest.ip);
+    if (result?.user) identifyReadUsage({ user: result.user, kind: result.user.role === '최고관리자' ? 'admin' : 'staff' });
+    return result;
+  }
   catch (e) {
     if (e instanceof AppAuthError) throw new HttpsError(e.code, e.message);
     // Do not log request credentials or raw account documents.
@@ -29,9 +43,9 @@ export const appAuth = onCall({ region: 'asia-northeast3', maxInstances: 5 }, as
   }
 });
 
-export const appSharedSchedule = onCall({ region: 'asia-northeast3', maxInstances: 5 }, async request => {
+export const appSharedSchedule = usageOnCall('appSharedSchedule', { region: 'asia-northeast3', maxInstances: 5 }, async request => {
   const principal = await verifyLiveAppSession(request, { allowIndependent: true });
-  try { return await handleSharedSchedule(getFirestore(), principal, request.data); }
+  try { return await handleSharedSchedule(appDb, principal, request.data); }
   catch (e) {
     if (e instanceof AppAuthError) throw new HttpsError(e.code, e.message);
     throw e;
@@ -67,9 +81,9 @@ export const appReadCalendarChanged = invalidateRead('cals');
 export const appReadAssignmentChanged = invalidateRead('assignments');
 export const appReadUserChanged = invalidateRead('users');
 
-export const appReadData = onCall({ region: 'asia-northeast3', maxInstances: 5 }, async request => {
+export const appReadData = usageOnCall('appReadData', { region: 'asia-northeast3', maxInstances: 5 }, async request => {
   const principal = await verifyLiveAppSession(request);
-  const db = getFirestore();
+  const db = appDb;
   let prepared;
   try { prepared = await prepareScopedRead(db, principal.user.companyId, request.data || {}, principal); }
   catch (e) { if (e instanceof ScopedReadError) throw new HttpsError(e.code, e.message); throw e; }
@@ -159,12 +173,12 @@ async function projectRead(db,principal,request,prepared,delta,meta) {
     serverAt, revision, scopeKey };
 }
 
-export const appWriteData = onCall({ region: 'asia-northeast3', maxInstances: 5 }, async request => {
+export const appWriteData = usageOnCall('appWriteData', { region: 'asia-northeast3', maxInstances: 5 }, async request => {
   const principal = await verifyLiveAppSession(request);
   const { kind, id, value = {}, merge = false, remove = false, expectedVersion, arrayUnionFields = {}, detachOccurrenceDate } = request.data || {};
   if (!['events', 'reports'].includes(kind) || (id !== undefined && (typeof id !== 'string' || !id || id.includes('/')))
     || !value || typeof value !== 'object' || Array.isArray(value)) throw new HttpsError('invalid-argument', '저장할 자료를 확인해주세요.');
-  const db = getFirestore();
+  const db = appDb;
   const root = `companies/${principal.user.companyId}`;
   const ref = db.doc(`${root}/${kind}/${id || randomUUID()}`);
   const [calSnap, assignmentSnap] = await Promise.all([db.collection(`${root}/cals`).get(), db.collection(`${root}/assignments`).get()]);
@@ -264,9 +278,9 @@ export const appWriteData = onCall({ region: 'asia-northeast3', maxInstances: 5 
   return { id: ref.id, version: saved.updateTime?.toDate().toISOString() || null };
 });
 
-export const appAccount = onCall({ region: 'asia-northeast3', maxInstances: 5 }, async request => {
+export const appAccount = usageOnCall('appAccount', { region: 'asia-northeast3', maxInstances: 5 }, async request => {
   const principal = await verifyLiveAppSession(request);
-  const db = getFirestore();
+  const db = appDb;
   const { action, employeeId, oldPassword, newPassword } = request.data || {};
   if (['aiList','aiCreate','aiRevoke'].includes(action)) {
     try { return await manageCompanyAI(db,principal,request.data); }
@@ -309,15 +323,16 @@ export const appAccount = onCall({ region: 'asia-northeast3', maxInstances: 5 },
   return { ok: true, requiresLogin: action === 'changePassword' };
 });
 
-export const appWidgetData = onRequest({ region: 'asia-northeast3', maxInstances: 5 }, async (req, res) => {
+export const appWidgetData = usageOnRequest('appWidgetData', { region: 'asia-northeast3', maxInstances: 5 }, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   if (req.method !== 'POST') { res.status(405).json({ error: 'method-not-allowed' }); return; }
   try {
     const token = /^Bearer (.+)$/.exec(req.get('authorization') || '')?.[1];
     if (!token) throw new AppAuthError('unauthenticated', '로그인이 필요합니다.');
     const claims = await getAuth().verifyIdToken(token, true);
-    const db = getFirestore();
+    const db = appDb;
     const principal = await verifyAppPrincipal(db, claims);
+    identifyReadUsage(principal);
     const company = principal.user.companyId;
     const body=req.body||{};
     const prepared=body.eventId===undefined?await prepareScopedRead(db,company,body,principal):null;
