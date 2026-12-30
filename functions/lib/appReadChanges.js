@@ -57,3 +57,84 @@ export async function getSourceIds(db, companyId, kind, ids) {
   }
   return { docs: docs.filter(d => d.exists) };
 }
+
+// Same replacement contract as the browser. Keep occurrence and report identities distinct.
+function mergeProjection(previous, incoming) {
+  if (incoming.notModified) return { ...previous, serverAt: incoming.serverAt };
+  if (!incoming.delta) return incoming;
+  if (!previous) throw Error('Delta has no complete local snapshot');
+  const merge = (old, rows, remove, identity = row => row.id) => {
+    const map = new Map(old.filter(row => !remove(row)).map(row => [identity(row), row]));
+    rows.forEach(row => map.set(identity(row), row));
+    return [...map.values()];
+  };
+  const { replaceEventIds, replaceReportEventIds, replaceReportIds } = incoming.delta;
+  const result = { ...previous, ...incoming,
+    events: merge(previous.events || [], incoming.events || [], row => replaceEventIds.includes(row.id)),
+    instances: merge(previous.instances || [], incoming.instances || [], row => replaceEventIds.includes(row.id), row => `${row.id}:${row._origDate || row.start}`),
+    reports: merge(previous.reports || [], incoming.reports || [], row => replaceReportEventIds.includes(row.eventId) || replaceReportIds.includes(row.id)),
+  };
+  delete result.delta;
+  if (incoming.sharedWidget?.replaceEventIds) {
+    const shared = incoming.sharedWidget;
+    if (!previous.sharedWidget) throw Error('Widget delta has no complete local snapshot');
+    result.sharedWidget = { ...shared,
+      events: [...previous.sharedWidget.events.filter(row => !shared.replaceEventIds.includes(row.id)), ...shared.events],
+      calendars: merge(previous.sharedWidget.calendars, shared.calendars, () => false),
+    };
+    delete result.sharedWidget.replaceEventIds;
+  }
+  return result;
+}
+
+// Per running function instance. Never key by the caller's supplied scopeKey.
+const views = new WeakMap();
+export async function cachedAppRead(db, company, prepared, request, uid, load, observe=()=>{}) {
+  const {scopeKey,revision}=prepared;
+  const data=request||{};
+  const key=JSON.stringify([company,uid,scopeKey,data.deltaVersion===1]);
+  if(!views.has(db)) views.set(db,new Map());
+  const store=views.get(db);
+  const now=Date.now();
+  for(const [k,v] of store) if(v.until<=now) store.delete(k);
+  if(data.refreshEventIds?.length || data.refreshReportIds?.length || !Number.isSafeInteger(revision)) {
+    observe("bypass");
+    store.delete(key);
+    return load(await readAppChanges(db,company,data,prepared),{});
+  }
+  const old=store.get(key);
+  const fresh=old?.view.revision===revision;
+  const timestamp=new Date(now).toISOString();
+  const clientDelta=await readAppChanges(db,company,data,prepared);
+  if(fresh && !clientDelta) {
+    observe("hit");
+    const view=old.view;
+    return {...view,serverAt:timestamp,...(view.sharedWidget?
+      {sharedWidget:{...view.sharedWidget,serverAt:timestamp}}:{})};
+  }
+  const sameBase=old && data.knownRevision===old.view.revision && clientDelta;
+  const change=sameBase || (old && !clientDelta ? await readAppChanges(db,company,
+    {deltaVersion:1,knownRevision:old.view.revision,scopeKey},prepared) : null);
+  // A client with a different baseline must receive its own exact delta.
+  if(clientDelta && !sameBase) {
+    observe("client-delta");
+    return load(clientDelta,fresh?{...old.meta}:{});
+  }
+  observe(change?"delta":"snapshot");
+  const meta=change?{...old.meta}:{};
+  const incoming=await load(change,meta);
+  const view=change?mergeProjection(old.view,incoming):incoming;
+  const bytes=Buffer.byteLength(JSON.stringify([view,meta]));
+  if(bytes<=4_000_000 && !(store.get(key)?.view.revision>revision)) {
+    store.delete(key);
+    store.set(key,{view,meta,bytes,until:old?.until??now+300000});
+    let size=0;
+    for(const row of store.values()) size+=row.bytes;
+    while(size>16_000_000 || store.size>64) {
+      const first=store.keys().next().value;
+      size-=store.get(first).bytes;
+      store.delete(first);
+    }
+  }
+  return sameBase?incoming:view;
+}
