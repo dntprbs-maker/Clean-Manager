@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getApps, initializeApp } from 'firebase-admin/app';
-import { createAppAuthService, AppAuthError, verifyAppPrincipal, publicProfile, canViewWidgetEvent, projectCalendar } from './appAuthCore.js';
-import { recordAppReadChange, readAppChanges, getSourceIds } from './appReadChanges.js';
+import { manageCompanyAI, createAppAuthService, AppAuthError, verifyAppPrincipal, publicProfile, canViewWidgetEvent, projectCalendar } from './appAuthCore.js';
+import { cachedAppRead, recordAppReadChange, readAppChanges, getSourceIds } from './appReadChanges.js';
 import { expandRecurring } from './appRecurrence.js';
 import { isOccurrenceDate, OccurrenceError, readEventTarget, standaloneEvent, writeEventTarget } from './detachOccurrence.js';
 import { handleSharedSchedule } from './sharedSchedule.js';
@@ -73,17 +73,24 @@ export const appReadData = onCall({ region: 'asia-northeast3', maxInstances: 5 }
   let prepared;
   try { prepared = await prepareScopedRead(db, principal.user.companyId, request.data || {}, principal); }
   catch (e) { if (e instanceof ScopedReadError) throw new HttpsError(e.code, e.message); throw e; }
-  const { scope: input, scopeKey, revision } = prepared;
+  const { scopeKey, revision } = prepared;
   if (prepared.notModified) return { notModified: true, revision, scopeKey, serverAt: new Date().toISOString() };
-  const delta = await readAppChanges(db, principal.user.companyId, request.data || {}, prepared);
+  return cachedAppRead(db,principal.user.companyId,prepared,request.data,request.auth.uid,
+    (delta,meta)=>projectRead(db,principal,request,prepared,delta,meta),
+    mode=>console.info(JSON.stringify({event:'schedule_cache',mode})));
+});
+
+async function projectRead(db,principal,request,prepared,delta,meta) {
+  const {scope:input,scopeKey,revision}=prepared;
   const ids = new Set(input.eventIds);
   const root = `companies/${principal.user.companyId}`;
-  const [cals, assignments, source] = await Promise.all([
-    db.collection(`${root}/cals`).get(), db.collection(`${root}/assignments`).get(),
+  const rows=async name=>(await db.collection(root+'/'+name).get()).docs.map(d=>({...d.data(),id:d.id}));
+  const [calRows,assignmentRows,source]=await Promise.all([
+    meta.cals ?? rows('cals'), meta.assignments ?? rows('assignments'),
     delta ? getSourceIds(db, principal.user.companyId, 'events', delta.sourceIds) : loadScopedEventSnapshots(db, principal.user.companyId, input),
   ]);
-  const calRows = cals.docs.map(d => ({ ...d.data(), id: d.id }));
-  const assignmentRows = assignments.docs.map(d => ({ ...d.data(), id: d.id }));
+  meta.cals=calRows;
+  meta.assignments=assignmentRows;
   const raw = source.docs.map(d => ({ ...d.data(), id: d.id, __readVersion: d.updateTime.toDate().toISOString() }));
   const mayRead = event => canViewWidgetEvent(event, principal, calRows, assignmentRows);
   const allowed = [];
@@ -150,7 +157,7 @@ export const appReadData = onCall({ region: 'asia-northeast3', maxInstances: 5 }
   return { ...(delta ? { delta: { replaceEventIds: delta.sourceIds, replaceReportEventIds: delta.eventIds, replaceReportIds: delta.reportIds } } : {}), ...(sharedWidget ? { sharedWidget } : {}), events: selected.map(serialize), instances: instances.map(serialize), reports: reportRows,
     cals: calRows.map(cal => projectCalendar(cal, principal)).filter(Boolean),
     serverAt, revision, scopeKey };
-});
+}
 
 export const appWriteData = onCall({ region: 'asia-northeast3', maxInstances: 5 }, async request => {
   const principal = await verifyLiveAppSession(request);
@@ -261,6 +268,13 @@ export const appAccount = onCall({ region: 'asia-northeast3', maxInstances: 5 },
   const principal = await verifyLiveAppSession(request);
   const db = getFirestore();
   const { action, employeeId, oldPassword, newPassword } = request.data || {};
+  if (['aiList','aiCreate','aiRevoke'].includes(action)) {
+    try { return await manageCompanyAI(db,principal,request.data); }
+    catch(e) {
+      if(e instanceof AppAuthError) throw new HttpsError(e.code,e.message);
+      throw new HttpsError('internal','AI 연결을 처리하지 못했습니다.');
+    }
+  }
   if (action === 'backfillProfiles') {
     if (!principal.master) throw new HttpsError('permission-denied', '마스터 관리자 권한이 필요합니다.');
     const companyId = request.data.companyId;

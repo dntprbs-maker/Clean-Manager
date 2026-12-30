@@ -1,14 +1,16 @@
-import { identifyProgramReadUsage } from "../lib/readUsage.js";
+import { withReadUsage, identifyProgramReadUsage } from "./lib/readUsage.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerEventTools } from "./tools/events.js";
 import { registerEmployeeTools } from "./tools/employees.js";
 import { registerTeamTools } from "./tools/teams.js";
-import { registerFinanceTools } from "./tools/finance.js";
+import { registerFinanceTools, registerMemoTools } from "./tools/finance.js";
 import { SCOPES, hasScope } from "./lib/agents.js";
 import { err } from "./lib/toolResult.js";
 
 // 도구별 필요 권한. 여기 없는 도구(직원·팀 관리)는 전부 admin 권한이 필요하다.
 export const TOOL_SCOPES = {
+  get_settlement_memo: SCOPES.ADMIN,
+  set_settlement_memo: SCOPES.ADMIN,
   get_event_finance: SCOPES.FINANCE_READ,
   set_event_finance: SCOPES.FINANCE_WRITE,
   attach_event_photos: SCOPES.WRITE,
@@ -22,6 +24,7 @@ export const TOOL_SCOPES = {
   list_teams: SCOPES.READ,
   create_event: SCOPES.WRITE,
   update_event: SCOPES.WRITE,
+  delete_event: "events:delete",
   request_event_deletion: SCOPES.DELETE_REQUEST,
 };
 
@@ -32,16 +35,20 @@ export function createMcpServer(companyId, agent) {
   const server = new McpServer({ name: "clean-manager", version: "1.4.0" }, { capabilities: {} });
   const register = server.registerTool.bind(server);
   server.registerTool = (name, config, handler) => {
+    if (name === "delete_event" && !["dexd", "jian"].includes(agent?.agentId)) return undefined;
+    if (agent?.managed && (agent.companyId !== companyId ||
+        !['list_events','search_events','get_event'].includes(name))) return undefined;
     const need = TOOL_SCOPES[name] || SCOPES.ADMIN;
     if (!hasScope(agent, need)) return undefined;
-    return register(name, config, async (args, extra) => {
+    return register(name, config, withReadUsage("mcp", async (args, extra) => {
+      identifyProgramReadUsage({ companyId, agent, operation: name });
       if (!hasScope(agent, need)) return err(`권한이 없습니다 (${need}).`);
-      identifyProgramReadUsage({ operation: name });
       return handler(args, { ...extra, agent });
-    });
+    }));
   };
   registerEventTools(server, companyId);
   registerFinanceTools(server, companyId);
+  registerMemoTools(server, companyId);
   registerEmployeeTools(server, companyId);
   registerTeamTools(server, companyId);
   return server;

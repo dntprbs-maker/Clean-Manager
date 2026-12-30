@@ -316,3 +316,13 @@ test("유효하지 않은 날짜·취소된 회차·단건 일정은 회차 쓰�
   assert.equal(Object.keys(bucket._files).length, 0);
   assert.deepEqual((await ref.get()).data().exceptions, { "2026-11-30": { _deleted: true } });
 });
+
+test('wages without revenue preserve unknown sales and survive a later revenue patch',async()=>{
+ const {mergeEventFinance,financeSummary}=await import('../mcp/tools/finance.js');
+ const first=mergeEventFinance(null,{leaderPay:{amount:200000,status:'paid',paidAt:'keep'}});
+ assert.equal(financeSummary(first).revenue,null);
+ assert.equal(financeSummary(first).profit,null);
+ const next=mergeEventFinance(first,{revenue:350000});
+ assert.deepEqual(next.leaderPay,first.leaderPay);
+ assert.equal(financeSummary(next).profit,150000);
+});

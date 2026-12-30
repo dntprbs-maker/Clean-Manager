@@ -1,3 +1,4 @@
+import CalendarTransfer from "./CalendarTransfer";
 import { functions } from "../../firebase";
 import { httpsCallable } from "firebase/functions";
 import { useState, useEffect, useRef } from "react";
@@ -15,7 +16,7 @@ import { isSuperAdmin, isMemberOf, teamRole, getMemberships, teamsLabel } from "
 // MCP의 create_team/rename_team, functions/mcp/tools/teams.js) 양쪽 다 막아야 함. 여긴
 // 클라이언트라 별도 빌드라서 functions/lib/reservedTeamNames.js의 RESERVED_TEAM_NAMES를
 // 직접 import 못 해 복사해 쓴다 — 예약어를 바꿀 땐 두 파일 다 같이 고칠 것.
-const RESERVED_TEAM_NAMES = ["미지정"];
+const RESERVED_TEAM_NAMES = ["미지정", "미분류"];
 
 // ── 직원/팀 관리 화면 — 상단 탭으로 "직원"과 "팀"을 전환 ──────────────────────────
 export function EmployeeListScreen() {
@@ -440,7 +441,8 @@ export function EmployeeFormModal() {
 
 // ── 팀 탭 — 팀 CRUD + 팀별 배정된 직원(+역할) 관리 (직원 탭과 같은 화면 안, 모달 아님) ──────
 function TeamTab() {
-  const { teams, saveTeams, users, companyId, cals, updateCal, deleteCal } = useC();
+  const { teams, saveTeams, users, companyId, cals, updateCal, currentUser } = useC();
+  const [transferTeam,setTransferTeam] = useState(undefined);
   const [subscribeIdx, setSubscribeIdx] = useState(null);
   const [copiedIdx, setCopiedIdx]       = useState(null);
   const [memberOpenIdx, setMemberOpenIdx] = useState(null); // 어느 팀의 "배정된 직원" 목록이 펼쳐져 있는지
@@ -551,15 +553,7 @@ function TeamTab() {
     setAddPopup(false);
   };
 
-  const handleDelete = (targetTeam) => {
-    if (window.confirm("삭제하는 팀에 배정된 직원들은 이 팀 소속에서 제외됩니다.")) {
-      reassignTeam(targetTeam, null);
-      saveTeams(teams.filter(t => t !== targetTeam));
-      // 해당 팀명과 일치하는 모든 캘린더 삭제 (중복 포함)
-      cals.filter(c => c.label === targetTeam || c.name === targetTeam).forEach(c => deleteCal(c.id));
-    }
-  };
-
+  const handleDelete = setTransferTeam;
   const handleRename = (oldName) => {
     const name = editName.trim();
     if (!name || name === oldName) { setEditIdx(null); return; }
@@ -653,6 +647,8 @@ function TeamTab() {
 
   return (
     <div className="flex-1 overflow-y-auto relative">
+      {transferTeam !== undefined && <CalendarTransfer team={transferTeam} close={()=>setTransferTeam(undefined)}/>}
+      {isSuperAdmin(currentUser) && <button className="p-3 text-blue-700 font-bold" onClick={()=>setTransferTeam(null)}>미분류 일정 일괄 이동</button>}
       {/* 팀 추가 팝업 */}
       {addPopup && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/30">
@@ -838,10 +834,10 @@ function TeamTab() {
                           className="px-3 py-2 text-left text-xs font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-1.5">
                           <Edit3 size={13}/> 이름 수정
                         </button>
-                        <button onClick={() => { setMenuIdx(null); handleDelete(t); }}
+                        {isSuperAdmin(currentUser) && <button onClick={() => { setMenuIdx(null); handleDelete(t); }}
                           className="px-3 py-2 text-left text-xs font-medium text-red-500 hover:bg-red-50 flex items-center gap-1.5">
                           <Trash2 size={13}/> 삭제
-                        </button>
+                        </button>}
                         </div>
                       </>
                     )}

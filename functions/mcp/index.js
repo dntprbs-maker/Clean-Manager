@@ -1,4 +1,3 @@
-import { identifyProgramReadUsage, withReadUsage } from "../lib/readUsage.js";
 import express from "express";
 import { onRequest } from "firebase-functions/v2/https";
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from "@modelcontextprotocol/sdk/server/auth/router.js";
@@ -66,24 +65,15 @@ const loggingVerifier = {
 
 app.all(
   "/mcp",
-  (req, res, next) => {
-    // Express next() does not await downstream middleware. Finish the meter
-    // when the response closes, including requests rejected by authentication.
-    void withReadUsage("mcp", () => new Promise(resolve => {
-      res.once("close", resolve);
-      next();
-    }))(req, res);
-  },
   requireBearerAuth({ verifier: loggingVerifier, resourceMetadataUrl }),
   express.json({ limit: '28mb' }),
   async (req, res) => {
-    const companyId = MCP_COMPANY_ID.value();
     const agent = req.auth?.extra?.agent;
     if (!agent) {
       res.status(403).json({ error: "agent not resolved" });
       return;
     }
-    identifyProgramReadUsage({ companyId, agent });
+    const companyId = agent.managed ? agent.companyId : MCP_COMPANY_ID.value();
     const server = createMcpServer(companyId, agent);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {

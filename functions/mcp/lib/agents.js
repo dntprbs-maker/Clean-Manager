@@ -41,22 +41,33 @@ export function generateAgentKey() {
 // 접속키 → 에이전트. 비활성·미등록이면 null.
 export async function findAgentByKey(key) {
   if (typeof key !== "string" || !key.startsWith(AGENT_KEY_PREFIX)) return null;
-  const snap = await getDb().collection("mcpAgents").where("keyHash", "==", sha256Hex(key)).get();
+  const snap = await getDb().collection(key.startsWith("cmk_org_") ? "mcpCompanyAgents" : "mcpAgents").where("keyHash", "==", sha256Hex(key)).get();
   const doc = snap.docs[0];
   if (!doc) return null;
+  return resolveAgent(doc);
+}
+
+async function resolveAgent(doc) {
   const a = doc.data();
   if (a.enabled === false) return null;
-  return { agentId: doc.id, label: a.label || doc.id, scopes: a.scopes || [] };
+  const basic = { agentId: doc.id, label: a.label || doc.id, scopes: a.scopes || [] };
+  if (!doc.id.startsWith('org_') && !a.ownerUid && !a.managed) return basic;
+  if (a.managed !== true || a.enabled !== true || !a.companyId || !a.ownerUid ||
+      [a.companyId,a.ownerUid].some(k=>typeof k!=='string'||k.includes('/'))) return null;
+  const db=getDb();
+  const [admin,company]=await db.getAll(db.doc('admins/'+a.ownerUid),db.doc('companies/'+a.companyId));
+  const owner=admin.data();
+  if (!company.exists || company.data().status==='deleted' || !owner?.pw ||
+      owner.status==='deleted' || owner.companyId!==a.companyId) return null;
+  return {...basic, companyId:a.companyId, managed:true, scopes:[SCOPES.READ]};
 }
 
 // 토큰에 기록된 agentId → 현재 권한 (토큰 발급 후 권한을 줄이거나 끄면 즉시 반영되도록 매번 조회)
 export async function loadAgent(agentId) {
   if (!agentId || agentId === OWNER_AGENT.agentId) return OWNER_AGENT;
-  const snap = await getDb().doc(`mcpAgents/${agentId}`).get();
+  const snap = await getDb().collection(agentId.startsWith("org_") ? "mcpCompanyAgents" : "mcpAgents").doc(agentId).get();
   if (!snap.exists) return null;
-  const a = snap.data();
-  if (a.enabled === false) return null;
-  return { agentId, label: a.label || agentId, scopes: a.scopes || [] };
+  return resolveAgent(snap);
 }
 
 export const hasScope = (agent, scope) => !!agent && (agent.scopes || []).includes(scope);

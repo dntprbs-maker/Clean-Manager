@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createFakeDb } from './helpers/fakeFirestore.js';
+import { scheduleSnapshot } from '../mcp/lib/scheduleSnapshot.js';
+import { trackedFirestore, withReadUsage } from '../mcp/lib/readUsage.js';
+
+test('warm window follows changes, calendar rename, deletion, moves and journal gaps',async()=>{
+  const db=createFakeDb(), store=trackedFirestore(db);
+  const day='2026-12-30', now=Date.parse(day);
+  const head=db.doc('companies/c/meta/readRevision');
+  let revision=1, usage;
+  const bump=async (collection,id)=>{
+    revision++;
+    await db.doc('appAuthReadStreams/c/changes/'+revision).set({collection,id,revision});
+    await head.set({revision,journalVersion:1});
+  };
+  const read=withReadUsage('test',()=>scheduleSnapshot(store,'c',day,day,now),r=>usage=r);
+  await head.set({revision,journalVersion:1});
+  await read(); await read();
+  assert.equal(usage.documentReads,1);
+  const ref=db.doc('companies/c/events/e');
+  const cal=db.doc('companies/c/cals/a');
+  await cal.set({label:'A'});
+  await ref.set({start:day,calId:'a'});
+  await bump('events','e');
+  assert.equal((await read()).teams.a,'A');
+  assert.equal(usage.documentReads,4);
+  await cal.set({label:'B'});
+  await bump('cals','a');
+  assert.equal((await read()).teams.a,'B');
+  await ref.update({start:'2027-01-01'});
+  await bump('events','e');
+  assert.equal((await read()).docs.length,0);
+  await ref.update({start:'2025-01-01',repeat:'daily'});
+  await bump('events','e');
+  assert.equal((await read()).docs.length,1);
+  await ref.update({status:'deleted'});
+  await bump('events','e');
+  assert.equal((await read()).docs.length,0);
+  await ref.set({start:day});
+  await head.set({revision:++revision,journalVersion:1});
+  assert.equal((await read()).docs.length,1);
+  db._store.delete(ref.path);
+  await bump('events','e');
+  assert.equal((await read()).docs.length,0);
+});

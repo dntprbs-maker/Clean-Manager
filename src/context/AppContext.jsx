@@ -545,10 +545,9 @@ export function Provider({ children, loginUser, onLogout }) {
     return setDoc(doc(companyRef, "cals", updated.id), updated, {merge:true}).then(invalidateWidgetData);
   }, [companyRef]);
 
-  const deleteCal = useCallback(calId => {
-    setCals(prev => prev.filter(c => c.id !== calId));
-    return deleteDoc(doc(companyRef, "cals", calId)).then(invalidateWidgetData);
-  }, [companyRef]);
+  const refreshCalendars = useCallback(async () => {
+    await Promise.allSettled([invalidateWidgetData(), syncCalendarRef.current?.(true)]);
+  }, []);
 
   // UI 상태
   // copyFrom: 기존 일정을 복사해 새 일정으로 등록할 때의 원본 일정.
@@ -652,7 +651,7 @@ const [selDate,setSelDate]   = useState(() => widgetDate?.raw || seoulToday());
     if(!serverRead || nativeSharing===null)return;
     let active=true,inFlight=false,queued=false,queuedForce=false,hasSnapshot=false,verified=false;
     let knownRevision=null,scopeKey=null,snapshotData=null;
-    const cacheKey=JSON.stringify([auth.currentUser?.uid,loginUser.companyId,principalKey,fullEvents||currentScreen==='report_history',windows,pinnedIds]);
+    const cacheKey=JSON.stringify(["calendar-v2",auth.currentUser?.uid,loginUser.companyId,principalKey,fullEvents||currentScreen==='report_history',windows,pinnedIds]);
     const apply=data=>{const rows=[...(data.events||[]),...(data.instances||[])];setEvents(getCalendarOutbox().reduce((list,row)=>applySavedEntity(list,row.id,row.value,row.mode==='delete'),rows));setCals(data.cals||[]);setCalsLoaded(true);setReportRelated(data.reports||[]);setServerReportRows(data.reports||[]);};
     setServerConfirmedAt(null);
     setDataStates(prev=>({...prev,events:{ready:false,cached:true,error:null},reportRelated:{ready:false,cached:true,error:null}}));
@@ -984,7 +983,7 @@ const [selDate,setSelDate]   = useState(() => widgetDate?.raw || seoulToday());
       financeMonth,setFinanceMonth,financeMonths,setCalendarDay, settlementMonth, setSettlementMonth, reportPageSize, setReportPageSize, reportHasMore, reportFacets, reportRows, setReportFilterActive, logPageSize, setLogPageSize, logHasMore, logFacets, setLogFilterActive,
       events,visibleEvents,addEvent,updateEvent,deleteEvent,updateEventScoped,deleteEventScoped,updateLeaderComment,
       fieldReportEv,setFieldReportEv,
-      cals,visibleCals,toggleCal,updateCal,deleteCal,
+      cals,visibleCals,toggleCal,updateCal,refreshCalendars,
       modal,openModal,openCopyModal,closeModal,
       current,setCurrent,
       selDate,setSelDate,

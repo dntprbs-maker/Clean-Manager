@@ -29,7 +29,6 @@ export function financeSummary(finance = {}) {
 export function mergeEventFinance(previous, patch) {
   const next = { ...(previous || {}) };
   if (patch.revenue !== undefined) { const value=normalizeMoneyInput(patch.revenue,patch.revenueExpression,{label:'청소비',required:true});next.revenue=value.amount;next.revenueExpression=value.expression||null; }
-  if (next.revenue == null) throw Error('청소비가 아직 없습니다. 청소비를 먼저 입력하거나 revenue를 함께 넣어주세요.');
   if (patch.leaderPay) next.leaderPay = { ...next.leaderPay,...amountRow(patch.leaderPay,'팀장 지급액') };
   if (patch.memberPays) {
     const rows=patch.memberPays.map((row,index)=>{
@@ -67,4 +66,22 @@ export function registerFinanceTools(server, companyId) {
     if(!['revenue','payMethod','leaderPay','memberPays','extraCosts','workers'].some(key=>patch[key]!==undefined))return err('입력할 금액이나 지급 내역이 없습니다.');
     try{const finance=await getDb().runTransaction(async transaction=>{const doc=ref(eventId),snap=await transaction.get(doc);if(!snap.exists||snap.data().status==='deleted')throw Error('일정을 찾을 수 없습니다.');const value=mergeEventFinance(snap.data().finance,patch);transaction.set(doc,{finance:value,mcpUpdatedBy:{agentId:extra.agent.agentId,label:extra.agent.label,at:new Date().toISOString()}},{merge:true});return value;});return ok({id:eventId,finance,...financeSummary(finance)});}catch(error){return err(error.message);}
   });
+}
+import { settlementMemo } from '../../lib/settlementMemo.js';
+import { hasScope, SCOPES } from '../lib/agents.js';
+
+export function registerMemoTools(server,companyId) {
+  const eventId=z.string().min(1).max(500).refine(id=>!id.includes('/'));
+  for (const write of [false,true]) {
+    server.registerTool(write?'set_settlement_memo':'get_settlement_memo',{
+      title:write?'관리자 전용 정산 메모 저장':'관리자 전용 정산 메모 조회',
+      description:write?'조회한 revision과 메모를 전달합니다. 빈 문자열은 기존 내용을 지웁니다.':'일반 일정과 분리된 관리자 전용 메모와 revision을 조회합니다.',
+      inputSchema:write?{eventId,text:z.string().max(1000),revision:z.number().int().nonnegative()}:{eventId}
+    },async(args,{agent})=>{
+      if(!hasScope(agent,SCOPES.ADMIN) || !hasScope(agent,write?SCOPES.FINANCE_WRITE:SCOPES.FINANCE_READ))
+        return err('관리자 정산 권한이 필요합니다.');
+      try {return ok(await settlementMemo(getDb(),companyId,write?args:{eventId:args.eventId}));}
+      catch(error){return err(error.code==='aborted'?error.message:'정산 메모를 처리하지 못했습니다.');}
+    });
+  }
 }

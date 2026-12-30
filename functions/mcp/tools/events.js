@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CHAT_FILE, downloadChatPhotos } from '../lib/chatFiles.js';
 import { randomUUID } from "node:crypto";
 import { getDb, getBucket } from "../lib/db.js";
+import { scheduleSnapshot, invalidateSchedule } from "../lib/scheduleSnapshot.js";
 import { expandRecurring } from "../../lib/appRecurrence.js";
 import { isOccurrenceDate, readEventTarget, writeEventTarget } from "../../lib/detachOccurrence.js";
 import { buildHubFeed } from "../../lib/hubFeed.js";
@@ -157,12 +158,13 @@ export function registerEventTools(server, companyId) {
   });
   // 기간 안의 (반복 전개된) 일정 + 팀 필터
   async function eventsInRange({ start, end, team }, agent) {
-    const snap = await eventsCol().get();
-    const events = snap.docs
+    const { docs, teams: teamByCal } = await scheduleSnapshot(getDb(), companyId, start, end);
+    // Preserve the original default Firestore document-name order.
+    docs.sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
+    const events = docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .filter((e) => e.status !== "deleted");
     const expanded = expandRecurring(events, { start, end });
-    const teamByCal = await loadTeamNameByCalId(companyId);
     const inRange = expanded.filter((ev) => {
       const evEnd = ev.end || ev.start;
       return ev.start <= end && evEnd >= start;
@@ -288,6 +290,7 @@ export function registerEventTools(server, companyId) {
       if (uploadedPhotos) data.photos = uploadedPhotos;
       if (test) data.mcpTest = true;
       await docRef.set(data);
+      invalidateSchedule(getDb(), companyId);
       return ok({ id: docRef.id, ...data, ...(data.photos ? { photos: publicPhotos(data.photos) } : {}) });
     }
   );
@@ -401,6 +404,7 @@ export function registerEventTools(server, companyId) {
           return { id: target.ref.id, next };
         });
         const { id, next } = saved;
+        invalidateSchedule(getDb(), companyId);
         return ok({
           id, occurrenceDate,
           updated: { ...next, ...(next.photos ? { photos: publicPhotos(next.photos) } : {}) },
@@ -433,6 +437,7 @@ export function registerEventTools(server, companyId) {
         await writeEventTarget(transaction, target, { photos: all, mcpUpdatedBy: audit(extra?.agent) });
         return { id: target.ref.id, photos: all };
       });
+      invalidateSchedule(getDb(), companyId);
       return ok({ eventId: saved.id, occurrenceDate, photos: publicPhotos(saved.photos), added: uploaded.length });
     } catch (error) {
       return err(`사진 첨부 실패: ${error.message}`);
@@ -472,12 +477,52 @@ export function registerEventTools(server, companyId) {
           transaction.set(ref, { photos: next, mcpUpdatedBy: audit(extra?.agent) }, { merge: true });
           return next;
         });
+        invalidateSchedule(getDb(), companyId);
         return ok({ eventId, photos: publicPhotos(result), storageFilesDeleted: false });
       } catch (error) { return err(`사진 변경 실패: ${error.message}`); }
     });
   }
 
-  // 삭제는 AI가 직접 하지 않는다. 요청만 남기고, 실제 삭제는 관리자가 확인 후 처리한다.
+  server.registerTool("delete_event", {
+    title: "확인한 일정 삭제",
+    description: "사장님이 해당 일정과 삭제 범위를 명시한 경우에만 실행. 일반 일정 한 건(single), 반복 전체(series), 원래 날짜의 한 회차(instance)를 구분합니다. 서버에 복구용 원본을 보관합니다.",
+    annotations: { destructiveHint: true, readOnlyHint: false },
+    inputSchema: {
+      eventId: z.string().min(1).regex(/^[^/]+$/),
+      scope: z.enum(["single", "series", "instance"]),
+      date: z.string().optional().describe("회차 삭제 시 원래 날짜"),
+      expectedTitle: z.string().describe("원본 일정 제목"),
+      expectedStart: z.string().describe("원본 일정 시작일"),
+      confirmed: z.literal(true).describe("사장님의 해당 건 삭제 지시 확인"),
+    },
+  }, async ({ eventId, scope, date, expectedTitle, expectedStart }, extra) => {
+    const db = getDb();
+    const agent = extra.agent;
+    if (scope === "instance" ? !isOccurrenceDate(date) : date !== undefined) return err("삭제 범위와 회차 날짜를 확인하세요.");
+    const ref = eventsCol().doc(eventId);
+    const backup = db.collection("mcpEventDeletionBackups").doc(randomUUID());
+    try {
+      await db.runTransaction(async tx => {
+        const ev = (await tx.get(ref)).data();
+        if (!ev || ev.status === "deleted" || (ev.title || "") !== expectedTitle || ev.start !== expectedStart)
+          throw Error("일정 제목 또는 시작일을 다시 확인하세요.");
+        const recurring = !!ev.repeat && ev.repeat !== "none";
+        if (recurring !== (scope !== "single")) throw Error("일반 일정과 반복 일정의 삭제 범위가 다릅니다.");
+        if (scope === "instance") {
+          if (ev.exceptions?.[date]?.detachedEventId) throw Error("분리된 단건 일정에서 처리하세요.");
+          await readEventTarget(tx, ref, date);
+        }
+        tx.set(backup, { companyId, eventId, scope, date: date || null, deletedBy: audit(agent), original: ev });
+        if (scope === "instance") tx.update(ref, { [`exceptions.${date}._deleted`]: true });
+        else tx.delete(ref);
+      });
+      invalidateSchedule(getDb(), companyId);
+      return ok({ eventId, scope, date, backupId: backup.id, deleted: true });
+    } catch (e) { return err("삭제 실패: " + e.message); }
+  });
+
+
+  // 일반 AI는 삭제를 직접 하지 않는다. 요청만 남기고, 실제 삭제는 관리자가 확인 후 처리한다.
   // (구글 캘린더에서 온 일정은 앱에서 지워도 다음 동기화 때 되살아날 수 있어 더더욱 사람 확인이 필요)
   server.registerTool(
     "request_event_deletion",

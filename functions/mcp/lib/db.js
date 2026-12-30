@@ -1,4 +1,4 @@
-import { trackedFirestore } from "../../lib/readUsage.js";
+import { trackedFirestore } from "./readUsage.js";
 import { defineSecret } from "firebase-functions/params";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";

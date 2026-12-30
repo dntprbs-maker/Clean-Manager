@@ -1,3 +1,6 @@
+import { OwnerAI } from './OwnerAI';
+import { CachePreference } from './CachePreference';
+import { SettlementMemo, saveMemo } from '../../components/shared/SettlementMemo';
 import { EventFinanceAccordion } from '../../components/shared/EventFinanceAccordion';
 import { useBackLayer } from '../../hooks/useBackLayer';
 import { prepareEventFinance } from '../../lib/eventFinance';
@@ -949,7 +952,7 @@ export function CalendarView() {
 
 // ── 이벤트 상세 Bottom Sheet ──────────────────────────────────────
 export function DetailSheet() {
-  const { detEv, setDetEv, deleteEvent, deleteEventScoped, openModal, openCopyModal, fieldReportEv, setFieldReportEv, modal, currentUser, cals, updateLeaderComment, reports, isDemo, teams } = useC();
+  const { companyId, detEv, setDetEv, deleteEvent, deleteEventScoped, openModal, openCopyModal, fieldReportEv, setFieldReportEv, modal, currentUser, cals, updateLeaderComment, reports, isDemo, teams } = useC();
   const [vis,setVis]=useState(false);
   const [commentDraft, setCommentDraft] = useState("");
   const [savedComment, setSavedComment] = useState("");
@@ -1129,13 +1132,15 @@ export function DetailSheet() {
           {/* 정산 정보 — 사장·관리팀만, 이 일정에 금액 정보(finance)가 입력돼 있을 때만 표시.
               기본은 접힘(최종 손익 1줄만) — 매출액은 접힌 상태에서 안 보이게 숨겨 달라는
               요청(2026-10-30)에 따라 펼쳐야만 상세 금액이 보인다. */}
+          {!isDemo && isSuperAdmin(currentUser) && detEv.id && <SettlementMemo
+            key={companyId+':'+detEv.id} companyId={companyId} eventId={detEv.id}/>}
           {detEv.finance && (isSuperAdmin(currentUser) || isAdminStaff(currentUser)) && (() => {
             const fin = detEv.finance;
             const costsSum = (fin.extraCosts||[]).reduce((s,c)=>s+Number(c.amount||0),0);
             const payOut = fin.payMethod === "member_direct"
               ? (fin.memberPays||[]).reduce((s,p)=>s+Number(p.amount||0),0)
               : Number(fin.leaderPay?.amount||0);
-            const profit = Number(fin.revenue||0) - payOut - costsSum;
+            const profit = fin.revenue == null || fin.revenue === '' ? null : Number(fin.revenue) - payOut - costsSum;
             const won = n => `${Number(n||0).toLocaleString()}원`;
             return (
               <div className="mx-5 my-4 rounded-2xl border-[1.5px] border-blue-500 overflow-hidden">
@@ -1148,12 +1153,12 @@ export function DetailSheet() {
                 {!financeOpen && (
                   <div className="flex items-center justify-between px-3.5 py-3.5">
                     <span className="text-[13px] font-bold text-gray-500">오늘 현장 손익</span>
-                    <span className="text-[17px] font-black text-green-700">{won(profit)}</span>
+                    <span className="text-[17px] font-black text-green-700">{profit == null ? '청소비 입력 후 계산' : won(profit)}</span>
                   </div>
                 )}
                 {financeOpen && (
                   <div className="px-3.5 py-3.5 flex flex-col gap-2.5">
-                    <div className="flex justify-between text-sm"><span className="text-gray-500">청소비(매출)</span><span className="font-bold">{won(fin.revenue)}</span></div>
+                    <div className="flex justify-between text-sm"><span className="text-gray-500">청소비(매출)</span><span className="font-bold">{fin.revenue == null || fin.revenue === '' ? '미입력' : won(fin.revenue)}</span></div>
                     <div className="flex justify-between text-sm"><span className="text-gray-500">지급 방식</span><span className="font-bold bg-gray-100 px-2 py-0.5 rounded-full text-xs">{fin.payMethod==="member_direct"?"팀원 직접 지급":"팀장 일괄 지급"}</span></div>
                     {fin.payMethod==="member_direct" ? (
                       (fin.memberPays||[]).map((p,i)=>(
@@ -1173,7 +1178,7 @@ export function DetailSheet() {
                     )}
                     <div className="flex justify-between items-center bg-green-50 rounded-xl px-3 py-2.5">
                       <span className="text-green-800 font-extrabold text-[15px]">현장 손익(최종)</span>
-                      <span className="text-green-800 font-black">{won(profit)}</span>
+                      <span className="text-green-800 font-black">{profit == null ? '청소비 입력 후 계산' : won(profit)}</span>
                     </div>
                     <button onClick={handleEdit} disabled={!canEditEvent || isRegular}
                       className="mt-0.5 w-full py-2.5 rounded-xl bg-gray-900 text-white text-[13px] font-bold">금액 정보 수정</button>
@@ -1738,6 +1743,8 @@ export function SideDrawer() {
             <span className="text-sm font-medium text-gray-700 flex-1 text-left">🔔 알림 켜기</span>
           </button>
 
+          {drawer && !isDemo && isSuperAdmin(loginUser) && isSuperAdmin(currentUser) && <OwnerAI key={loginUser.uid} />}
+          <CachePreference />
           {/* 로그아웃 */}
           <div className="mt-2 pt-2 border-t border-gray-100">
             <button
@@ -2196,7 +2203,7 @@ function useKeyboardInset() {
 }
 
 export function EventModal() {
-  const { modal, closeModal, openCopyModal, addEvent, updateEvent, updateEventScoped, deleteEvent, events, cals: allCals, visibleCals: cals, teams, titleRule, typeKeywords, companyId, reports, companyDoc, currentUser, users, setFieldReportEv, eventModalGuardRef } = useC();
+  const { isDemo, modal, closeModal, openCopyModal, addEvent, updateEvent, updateEventScoped, deleteEvent, events, cals: allCals, visibleCals: cals, teams, titleRule, typeKeywords, companyId, reports, companyDoc, currentUser, users, setFieldReportEv, eventModalGuardRef } = useC();
   const keyboardInset = useKeyboardInset();
   const { open, date, editId, scope, instanceEv, copyFrom } = modal;
   const isCopy = !editId && !!copyFrom;
@@ -2219,6 +2226,8 @@ export function EventModal() {
   const [step,setStep]=useState("paste");
   const [exitConfirm,setExitConfirm]=useState(false);
   const [financeOpen,setFinanceOpen]=useState(false);
+  const [memoDraft,setMemoDraft]=useState(null);
+  const canMemo=!isDemo && isSuperAdmin(currentUser) && (!scope || scope==='all');
   const [financeDirty,setFinanceDirty]=useState(false);
   const origForm=useRef(null);
   const tRef=useRef(null);
@@ -2227,7 +2236,7 @@ export function EventModal() {
     const modes = reminderModes(previous);
     return { ...previous, reminderModes: checked ? [...modes, mode] : modes.filter(item => item !== mode) };
   });
-  const isDirty=()=>origForm.current && JSON.stringify(form)!==JSON.stringify(origForm.current);
+  const isDirty=()=>!!memoDraft || origForm.current && JSON.stringify(form)!==JSON.stringify(origForm.current);
   const tryClose=()=>{ if(isDirty() || pasteText.trim() || imgFile) setExitConfirm(true); else closeModal(); };
   useBackLayer(open && exitConfirm, () => setExitConfirm(false), 100);
   useBackLayer(open && calDropOpen, () => setCalDropOpen(false), 40);
@@ -2242,18 +2251,19 @@ export function EventModal() {
   // "팀" 탭에서 드래그로 정한 teams 배열 순서를 그대로 따른다(cals 컬렉션 자체엔 순서가 없음).
   const myUserId = currentUser.id || currentUser.uid;
   const calOptions = useMemo(() => cals
-    .filter(c => c.isField !== false && c.id !== REGULAR_CAL_ID && (!c.personal || c.ownerId === myUserId))
+    .filter(c => (c.isField !== false || editEv?.calId === "uncategorized" || c.id === "uncategorized") && c.id !== REGULAR_CAL_ID && (!c.personal || c.ownerId === myUserId))
     .sort((a, b) => {
       if (a.personal) return -1;
       if (b.personal) return 1;
       const ai = teams.indexOf(a.label), bi = teams.indexOf(b.label);
       return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
-    }), [cals, teams, myUserId]);
+    }), [cals, teams, myUserId, editEv?.calId]);
 
   useEffect(()=>{
     if(open){
       // 복사본은 원본 값으로 채우되 editId가 없어 저장 시 새 일정으로 등록된다
       const initForm = editEv ? {...blank(editEv.start || date),...editEv} : isCopy ? copyOf(copyFrom) : blank(date);
+      setMemoDraft(null);
       setForm(initForm);
       setReminderPreviewNow(Date.now());
       setReminderOpen(false);
@@ -2303,6 +2313,18 @@ export function EventModal() {
   };
   const [uploading, setUploading] = useState(false);
   const submit = async () => {
+    if (editId && canMemo && memoDraft && JSON.stringify(form)===JSON.stringify(origForm.current)) {
+      setUploading(true);
+      try {
+        await saveMemo(companyId,editId,memoDraft.text,memoDraft.revision);
+        closeModal();
+      } catch {
+        alert("메모를 저장하지 못했습니다. 입력 내용을 보관하고 일정을 다시 열어 최신 메모를 확인해 주세요.");
+      } finally {
+        setUploading(false);
+      }
+      return;
+    }
     if (!validate()) return;
     // 복사본은 원본 날짜 그대로 열리므로, 날짜를 안 바꾸고 저장하면 같은 날 같은 일정이
     // 두 개 생긴다. 진짜 그럴 의도인지 저장 직전에 한 번만 확인한다.
@@ -2336,6 +2358,13 @@ export function EventModal() {
         }
       } else {
         await addEvent({ ...finalForm, _id: evId });
+      }
+      if(canMemo && memoDraft && (memoDraft.revision || memoDraft.text)) {
+        try {
+          await saveMemo(companyId,evId,memoDraft.text,memoDraft.revision);
+        } catch {
+          alert("일정은 저장됐지만 비공개 메모는 저장하지 못했습니다. 일정을 다시 열어 최신 메모를 확인하고 수정해 주세요.");
+        }
       }
       closeModal();
     } catch(e) {
@@ -2624,12 +2653,12 @@ export function EventModal() {
             </button>
           )}
           {calDropOpen && (
-            <div className="absolute left-0 top-full mt-1 bg-white rounded-xl shadow-xl border border-gray-100 z-[100] min-w-[140px] py-1 overflow-hidden">
+            <div className="absolute left-0 top-full mt-1 bg-white rounded-xl shadow-xl border border-gray-100 z-[100] min-w-[140px] py-1 max-h-[40vh] overflow-y-auto">
               {calOptions.map(cal=>{
                 const selected = form.calId === cal.id;
                 return (
                   <button key={cal.id}
-                    onClick={()=>{ set("calId",cal.id); setCalDropOpen(false); }}
+                    onClick={()=>{ setForm(p=>({...p,calId:cal.id,team:cal.personal?"":cal.label})); setCalDropOpen(false); }}
                     className="w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-left hover:bg-gray-50 transition-colors"
                     style={{fontWeight: selected?700:400, color: selected?cal.color:"#374151"}}>
                     <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{background:cal.color}}/>
@@ -2715,6 +2744,9 @@ export function EventModal() {
           )}
         </div>
 
+        {/* 정산 비공개 메모는 정산란을 펼치지 않고도 바로 보이도록 정산란 바깥(바로 위)에 둔다. */}
+        {canMemo && <div className="mx-4 my-3"><SettlementMemo key={companyId+':'+editId} companyId={companyId}
+          eventId={editId} draft={memoDraft} onDraft={setMemoDraft}/></div>}
         {(isSuperAdmin(currentUser) || isAdminStaff(currentUser)) && <EventFinanceAccordion
           value={form.finance} open={financeOpen} users={users} error={errs.finance}
           onToggle={()=>setFinanceOpen(value=>!value)}

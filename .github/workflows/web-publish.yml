@@ -1,0 +1,41 @@
+name: Web publish
+on:
+  push:
+    branches-ignore: [web-production, 'web-preview/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: web-publish-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref_type == 'branch' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Advance deployment ref only for a changed website
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -f
+          target="web-preview/$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_NAME" == main ]]; then target=web-production; fi
+          base="refs/remotes/origin/$target"
+          if ! git show-ref --verify --quiet "$base"; then
+            if [[ "$target" == web-production ]]; then
+              base=$(git hash-object -t tree -w /dev/null)
+            else
+              base=$(git merge-base origin/main HEAD)
+            fi
+          fi
+          if git diff --quiet "$base" HEAD -- src public index.html package.json package-lock.json vite.config.* .env* vercel.json functions/lib/moneyExpression.js functions/lib/settlement.js functions/lib/appRecurrence.js functions/lib/eventReminderTimes.js postcss.config.* tailwind.config.*; then
+            echo 'No web changes. No Vercel push.'
+            exit 0
+          else
+            test "$?" = 1
+          fi
+          git push origin "HEAD:refs/heads/$target"

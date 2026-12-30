@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { trackedFirestore, withReadUsage, identifyReadUsage } from '../lib/readUsage.js';
+import { trackedFirestore, withReadUsage, identifyReadUsage } from '../mcp/lib/readUsage.js';
 
 function fakeDb() {
   const ref = { get: async () => ({ exists: false }) };
@@ -42,7 +42,7 @@ test('parallel requests keep accounts and counts separate, errors preserve origi
   assert.equal(rows.at(-1).status, 'error'); assert.equal(rows.at(-1).documentReads, 1);
   assert.equal(await withReadUsage('log-failure', async () => 42, () => { throw Error(); })(), 42);
 });
-import { identifyProgramReadUsage } from '../lib/readUsage.js';
+import { identifyProgramReadUsage } from '../mcp/lib/readUsage.js';
 
 test('records the authenticated MCP account and registered tool', async () => {
   const rows = [];
@@ -51,6 +51,7 @@ test('records the authenticated MCP account and registered tool', async () => {
     identifyProgramReadUsage({ operation: 'list_events' });
     await trackedFirestore({ get: async () => ({ docs: [{}, {}] }) }).get();
   }, row => rows.push(row))();
+  assert.equal(rows[0].companyId, 'company');
   assert.equal(rows[0].accountId, 'integration');
   assert.equal(rows[0].accountKind, 'mcp_agent');
   assert.equal(rows[0].operation, 'list_events');

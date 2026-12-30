@@ -37,7 +37,8 @@ function toKstDateTime(val) {
 }
 
 export function ImportCalendarScreen() {
-  const { setCurrentScreen, addEvent, visibleCals: cals, companyId, updateCal } = useC();
+  const { setCurrentScreen, addEvent, visibleCals, companyId, updateCal } = useC();
+  const cals = visibleCals.filter(c=>c.id!=="uncategorized");
   const [step, setStep]                 = useState("upload");
   const [parsedEvents, setParsedEvents] = useState([]);
   const [selectedIds, setSelectedIds]   = useState([]);

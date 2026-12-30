@@ -161,3 +161,47 @@ test("SDK 인증 미들웨어 통과: 접속키·OAuth 토큰 OK, 잘못된 키�
 });
 
 
+
+test("유진·지안만 지정한 일정 삭제 및 복구용 원본 저장", async () => {
+  const scopes = ["events:read","events:write","events:delete"];
+  for (const agentId of ["muri","chorong","owner"]) assert.ok(!(await connect({agentId, scopes})).tools.includes("delete_event"));
+  for (const agentId of ["dexd","jian"]) {
+    const {call, tools} = await connect({agentId, scopes});
+    for (const name of ["get_event","create_event","update_event","delete_event"]) assert.ok(tools.includes(name));
+    const ref = db.doc("companies/co1/events/" + agentId);
+    const original = {title:"시험", start:"2026-12-30", repeat:"daily"};
+    await ref.set(original);
+    const args = {eventId:agentId, confirmed:true, expectedTitle:"시험", expectedStart:original.start, scope:"single"};
+    assert.ok((await call("delete_event",args)).isError);
+    assert.ok((await call("delete_event",{...args,scope:"series",expectedTitle:"다른 제목"})).isError);
+    const one = await call("delete_event",{...args,scope:"instance",date:original.start});
+    assert.ok(one.data?.deleted,one.text);
+    assert.ok((await ref.get()).data().exceptions[original.start]._deleted);
+    assert.deepEqual((await db.doc("mcpEventDeletionBackups/"+one.data.backupId).get()).data().original,original);
+    assert.ok((await call("delete_event",{...args,scope:"series"})).data.deleted);
+    assert.equal((await ref.get()).exists,false);
+    await ref.set({...original,repeat:"none"});
+    assert.ok((await call("delete_event",args)).data.deleted);
+    assert.equal((await ref.get()).exists,false);
+  }
+});
+
+test('company credentials bind direct and OAuth access to the owner and tenant',async()=>{
+  const key='cmk_org_'+generateAgentKey();
+  const admin=db.doc('admins/a');
+  await admin.set({pw:'test',companyId:CO});
+  await db.doc('companies/'+CO).set({status:'active'});
+  const ref=db.doc('mcpCompanyAgents/org_test');
+  await ref.set({managed:true,ownerUid:'a',companyId:CO,enabled:true,keyHash:sha256Hex(key),scopes:['admin']});
+  const agent=await findAgentByKey(key);
+  assert.equal(agent.companyId,CO);
+  assert.deepEqual(await loadAgent('org_test'),agent);
+  assert.deepEqual((await connect(agent)).tools,['get_event','list_events','search_events']);
+  await assert.rejects(connect({...agent,companyId:'other'}),{code:-32601});
+  await admin.update({companyId:'other'});
+  assert.equal(await findAgentByKey(key),null);
+  await admin.update({companyId:CO});
+  await ref.update({enabled:false});
+  assert.equal(await loadAgent('org_test'),null);
+  assert.equal(await findAgentByKey(key),null);
+});

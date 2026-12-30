@@ -17,7 +17,7 @@ export function identifyReadUsage(principal) {
 export function identifyProgramReadUsage({ companyId, agent, operation }) {
   const context = active.getStore();
   if (!context) return;
-  context.companyId = companyId || null;
+  if (companyId) context.companyId = companyId;
   if (agent?.agentId) {
     context.accountId = agent.agentId;
     context.accountKind = 'mcp_agent';
@@ -83,7 +83,7 @@ export function withReadUsage(source, handler, emit = row => console.info(JSON.s
       try {
         const result = await handler(...args);
         const response = args[1];
-        if (response?.statusCode >= 400) status = 'error';
+        if (result?.isError || response?.statusCode >= 400) status = 'error';
         return result;
       } catch (error) {
         status = 'error';
