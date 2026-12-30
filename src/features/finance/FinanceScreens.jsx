@@ -125,7 +125,7 @@ function FinanceEditor({ initial }) {
   const [saving,setSaving] = useState(false), [error,setError] = useState('');
   const close = () => setFinanceModal({ open: false, editId: null });
   const submit = async () => {
-    if (saving || !category.trim()) return;
+    if (saving || !date || !category.trim()) return;
     try {
       const parsed=normalizeMoneyInput(amount,amountExpression,{label:'금액',required:true});
       const data={type,date,amount:parsed.amount,amountExpression:parsed.expression||null,category:category.trim(),memo:memo.trim()};
@@ -162,8 +162,9 @@ function FinanceEditor({ initial }) {
 
         <div>
           <label className="block text-xs font-semibold text-gray-500 mb-1">날짜</label>
-          <input type="date" value={date} onChange={e => setDate(e.target.value)}
+          <input type="date" required value={date} onChange={e => setDate(e.target.value)}
             className="w-full py-3 px-4 rounded-xl bg-gray-50 border border-gray-200 text-sm outline-none focus:border-blue-500"/>
+          {!date && <p role="alert" className="mt-1 text-xs text-red-600">저장하려면 날짜를 선택해 주세요.</p>}
         </div>
         <div>
           <label className="block text-xs font-semibold text-gray-500 mb-1">금액</label>
@@ -184,7 +185,7 @@ function FinanceEditor({ initial }) {
         </div>
 
         {error&&<p role="alert" className="text-xs text-red-600">{error}</p>}
-        <button onClick={submit} disabled={saving || amount==='' || !category.trim()}
+        <button onClick={submit} disabled={saving || !date || amount==='' || !category.trim()}
           className="w-full py-3 rounded-xl text-sm font-bold text-white mt-1 disabled:opacity-40"
           style={{background: "linear-gradient(135deg,#1a56db,#2563eb)"}}>
           {saving?'저장 중…':initial?'수정 저장':'등록'}
