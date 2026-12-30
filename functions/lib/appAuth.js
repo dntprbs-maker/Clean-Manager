@@ -291,7 +291,7 @@ export const appAccount = usageOnCall('appAccount', { region: 'asia-northeast3',
   const principal = await verifyLiveAppSession(request);
   const db = appDb;
   const { action, employeeId, oldPassword, newPassword } = request.data || {};
-  if (['aiList','aiCreate','aiRevoke'].includes(action)) {
+  if (['aiList','aiCreate','aiRevoke','aiPermissions'].includes(action)) {
     try { return await manageCompanyAI(db,principal,request.data); }
     catch(e) {
       if(e instanceof AppAuthError) throw new HttpsError(e.code,e.message);
