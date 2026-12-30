@@ -1,3 +1,4 @@
+import WorkAccess from './WorkAccess';
 import { OwnerAI } from './OwnerAI';
 import { CachePreference } from './CachePreference';
 import { SettlementMemo, saveMemo } from '../../components/shared/SettlementMemo';
@@ -84,7 +85,7 @@ export function TextBar({ item, onClick }) {
   return (
     <div onClick={e=>{e.stopPropagation();onClick(ev);}} title={ev.title}
       style={{
-        backgroundColor: c.color,
+        opacity: ev.__otherWork ? 0.58 : 1, backgroundColor: c.color,
         color: "#fff",
         borderRadius:`${isS?"3px":"0"} ${isE?"3px":"0"} ${isE?"3px":"0"} ${isS?"3px":"0"}`,
         marginLeft: isMulti&&!isS ? 0 : 1,
@@ -323,7 +324,7 @@ export function ScheduleList({ selDate, compact=false }) {
           const isMulti=diff(ev.start,ev.end||ev.start)>0;
           return(
             <div key={ev.id}
-              onClick={()=>handleCardClick(ev)}
+              style={{opacity:ev.__otherWork ? 0.58 : 1}} onClick={()=>handleCardClick(ev)}
               className="flex items-center px-4 py-1.5 border-b border-gray-50 cursor-pointer">
               {isMulti
                 ? <span className="text-sm px-2 py-0.5 rounded text-white font-medium mr-2 truncate max-w-[80%] inline-flex items-center gap-1"
@@ -353,7 +354,7 @@ export function ScheduleList({ selDate, compact=false }) {
             {grouped[tk].map((ev)=>{
               const c=calByIdLocal(ev.calId);
               return(
-                <div key={ev.id} onClick={()=>handleCardClick(ev)}
+                <div key={ev.id} style={{opacity:ev.__otherWork ? 0.58 : 1}} onClick={()=>handleCardClick(ev)}
                   className="flex items-stretch px-4 py-3 border-b border-gray-50 cursor-pointer active:bg-gray-50">
                   {/* 시간 컬럼 — 시작위 / 종료아래 */}
                   <div className="w-[60px] shrink-0 flex flex-col justify-between mr-4">
@@ -2264,6 +2265,7 @@ export function EventModal() {
       // 복사본은 원본 값으로 채우되 editId가 없어 저장 시 새 일정으로 등록된다
       const initForm = editEv ? {...blank(editEv.start || date),...editEv} : isCopy ? copyOf(copyFrom) : blank(date);
       setMemoDraft(null);
+      if (currentUser.role!=='최고관리자' || isCopy) delete initForm.workAccess;
       setForm(initForm);
       setReminderPreviewNow(Date.now());
       setReminderOpen(false);
@@ -2302,6 +2304,9 @@ export function EventModal() {
 
   const validate=()=>{
     const e={};
+    if(form.workAccess?.mode==='workers' && !form.workAccess.workers.length) {
+      alert('작업 참여자를 선택하거나 공개 범위를 캘린더 기본으로 바꿔주세요.'); return false;
+    }
     if(!form.title.trim()) e.title="제목을 입력해주세요.";
     if(!form.start) e.start="시작 날짜를 선택해주세요.";
     if(form.end<form.start) e.end="종료일은 시작일 이후여야 합니다.";
@@ -2684,6 +2689,7 @@ export function EventModal() {
           {errs.title&&<p className="text-red-500 text-xs">{errs.title}</p>}
         </div>
 
+        {!isDemo && currentUser.role==="최고관리자" && <WorkAccess key={editId||'new'} users={users} value={form.workAccess} onChange={v=>set('workAccess',v)}/>}
         {/* 날짜 & 시간 — 네이버 앱 스타일 */}
         <DateTimePicker form={form} set={set} errs={errs} lockRepeat={scope==="instance"} userId={currentUser.id || currentUser.uid}/>
         {Capacitor.isNativePlatform() && <section className="border-b border-gray-100">
@@ -2883,7 +2889,7 @@ export function EventModal() {
 
 // ── 상단 헤더 ─────────────────────────────────────────────────────
 export function TopHeader() {
-  const { current, setCurrent, setDrawer, sheetMode, setSheetMode, selDate, setSelDate, setSearchOpen, currentUser, companyDoc, onLogout, extraCalFilter, setExtraCalFilter } = useC();
+  const { myWorkOnly, setMyWorkOnly, current, setCurrent, setDrawer, sheetMode, setSheetMode, selDate, setSelDate, setSearchOpen, currentUser, companyDoc, onLogout, extraCalFilter, setExtraCalFilter } = useC();
   const y=current.getFullYear(), m=current.getMonth();
   const [picker,setPicker]=useState(false);
   const [companyPicker,setCompanyPicker]=useState(false);
@@ -2970,6 +2976,8 @@ export function TopHeader() {
 
       {/* 우측 아이콘 */}
       <div className="flex items-center">
+        {setMyWorkOnly && <button type="button" aria-pressed={myWorkOnly} aria-label="내 작업만 보기" title="내 작업만 보기" onClick={()=>setMyWorkOnly(v=>!v)}
+          className={'rounded-full px-2 py-1.5 text-xs font-semibold whitespace-nowrap '+(myWorkOnly?'bg-blue-700 text-white':'bg-slate-100 text-slate-700')}>{myWorkOnly?'✓ 내 작업':'내 작업'}</button>}
         <button onClick={()=>setSearchOpen(true)} className="p-2"><Search size={22} className="text-gray-700"/></button>
       </div>
 
