@@ -1,4 +1,4 @@
-export const APP_FUNCTIONS = ['appAuth','appAccount','appReadData','appWriteData','appSharedSchedule','appWidgetData','appProfileChanged','appAdminCredentialChanged','appStaffCredentialChanged','appReadEventChanged','appReadReportChanged','appReadCalendarChanged','appReadAssignmentChanged','appReadUserChanged','confirmMonthlySettlement','calendarFeed','widgetEventChanged','widgetCalChanged'];
+export const APP_FUNCTIONS = ['appCalendarAccess','appAuth','appAccount','appReadData','appWriteData','appSharedSchedule','appWidgetData','appProfileChanged','appAdminCredentialChanged','appStaffCredentialChanged','appReadEventChanged','appReadReportChanged','appReadCalendarChanged','appReadAssignmentChanged','appReadUserChanged','confirmMonthlySettlement','calendarFeed','widgetEventChanged','widgetCalChanged'];
 
 // An unscoped deployment also proposes deleting functions absent from this
 // checkout. Limit full deployments to the Firebase functions this code exports.

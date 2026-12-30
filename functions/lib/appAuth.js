@@ -1,3 +1,4 @@
+import { checkWorkAccess, saveCalendarAccess, CalendarAccessError } from './calendarAccess.js';
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { randomUUID } from 'node:crypto';
@@ -189,7 +190,11 @@ export const appWriteData = usageOnCall('appWriteData', { region: 'asia-northeas
       .filter(([key]) => !key.startsWith('__') && !['_recurring', '_origDate', '_hasException'].includes(key))
       .map(([key, item]) => [key, withoutUiFields(item)])) : data;
   const clean = withoutUiFields(Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'id' && !key.startsWith('_'))));
-  const eventKeys = new Set(['title', 'description', 'start', 'end', 'startTime', 'endTime', 'allDay', 'calId', 'place', 'url', 'contact', 'photos', 'exceptions', 'reminderModes', 'leaderComment', 'leaderCommentBy', 'leaderCommentAt', 'finance', 'completed', 'status', 'team', 'source', 'siteId', 'assignmentId', 'createdAt', 'createdBy']);
+  if (kind === 'events') {
+    try { await checkWorkAccess(db, principal, clean); }
+    catch (e) { if (e instanceof CalendarAccessError) throw new HttpsError(e.code,e.message); throw e; }
+  }
+  const eventKeys = new Set(['workAccess', 'title', 'description', 'start', 'end', 'startTime', 'endTime', 'allDay', 'calId', 'place', 'url', 'contact', 'photos', 'exceptions', 'reminderModes', 'leaderComment', 'leaderCommentBy', 'leaderCommentAt', 'finance', 'completed', 'status', 'team', 'source', 'siteId', 'assignmentId', 'createdAt', 'createdBy']);
   const reportKeys = new Set(['eventId', 'title', 'date', 'startTime', 'calId', 'teamName', 'teamColor', 'reporter', 'startMemo', 'memo', 'beforePhotos', 'beforeTotal', 'afterPhotos', 'afterTotal', 'place', 'workStart', 'workEnd', 'status', 'createdAt', 'completedAt', 'price', 'duration', 'updatedAt']);
   if (Object.keys(clean).some(key => kind === 'events'
     ? !eventKeys.has(key) && !key.startsWith('repeat') && !/^exceptions\.\d{4}-\d{2}-\d{2}$/.test(key)
@@ -201,7 +206,7 @@ export const appWriteData = usageOnCall('appWriteData', { region: 'asia-northeas
   const label = e => cals.find(c => c.id === e.calId)?.label;
   const mayEditEvent = e => {
     if (principal.kind === 'admin' || principal.master) return true;
-    if (!mayRead(e) || !isAdminStaff(principal.user)) return false;
+    if (!mayRead(e) || !mayRead({ ...e, workAccess: undefined }) || !isAdminStaff(principal.user)) return false;
     const fields = getMemberships(principal.user).map(m => m.team).filter(t => !['관리팀', '영업팀'].includes(t));
     return fields.length === 0 || fields.includes(label(e));
   };
@@ -243,7 +248,7 @@ export const appWriteData = usageOnCall('appWriteData', { region: 'asia-northeas
     const next = { ...old, ...clean, id: ref.id };
     if (kind === 'events') {
       const commentsOnly = !remove && current.exists && Object.keys(clean).every(key => ['leaderComment', 'leaderCommentBy', 'leaderCommentAt'].includes(key));
-      const canComment = commentsOnly && mayRead(old) && isLeaderOf(principal.user, label(old));
+      const canComment = commentsOnly && mayRead(old) && mayRead({...old,workAccess:undefined}) && isLeaderOf(principal.user, label(old));
       const keys = Object.keys(clean);
       const exceptionsOnly = !remove && current.exists && keys.length > 0 && keys.every(key => /^exceptions\.\d{4}-\d{2}-\d{2}$/.test(key));
       const canEditExceptions = exceptionsOnly && keys.every(key => {
@@ -252,6 +257,10 @@ export const appWriteData = usageOnCall('appWriteData', { region: 'asia-northeas
         const after = { ...old, ...clean[key] };
         return mayEditEvent(before) && (clean[key]?._deleted || mayEditEvent(after));
       });
+      if (principal.kind !== 'admin' && current.exists && clean.exceptions !== undefined
+        && Object.values(old.exceptions || {}).some(ex=>ex?.workAccess)) {
+        throw new HttpsError('permission-denied','공개 범위가 설정된 회차는 사장님만 수정할 수 있습니다.');
+      }
       if (!canComment && !canEditExceptions && (!mayEditEvent(next) || (old && !mayEditEvent(old)))) throw new HttpsError('permission-denied', '일정을 수정할 권한이 없습니다.');
     } else {
       if (old && clean.eventId !== undefined && old.eventId !== clean.eventId) throw new HttpsError('permission-denied', '연결된 일정은 변경할 수 없습니다.');
@@ -358,4 +367,10 @@ export const appWidgetData = usageOnRequest('appWidgetData', { region: 'asia-nor
     const status = widgetErrorStatus(code);
     res.status(status).json({ error: status === 503 ? 'unavailable' : code });
   }
+});
+
+export const appCalendarAccess = usageOnCall('appCalendarAccess', { region: 'asia-northeast3', maxInstances: 5 }, async request => {
+  const principal = await verifyLiveAppSession(request);
+  try { return await saveCalendarAccess(appDb, principal, request.data); }
+  catch (e) { if (e instanceof CalendarAccessError) throw new HttpsError(e.code, e.message); throw e; }
 });

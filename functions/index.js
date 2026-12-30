@@ -1,4 +1,5 @@
 import { trackedFirestore, withReadUsage } from "./mcp/lib/readUsage.js";
+import { eventDecision, limitedEvent } from './lib/calendarAccess.js';
 // Clean-Manager Cloud Functions — 일정 등록/수정/삭제 시 담당 팀원에게 푸시 알림
 import { onDocumentCreated, onDocumentUpdated, onDocumentDeleted, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onCall, HttpsError, onRequest } from "firebase-functions/v2/https";
@@ -24,7 +25,7 @@ import { handleWebhook, runMaintenance } from "./lib/gcal/service.js";
 import { handleAdmin } from "./lib/gcal/adminPage.js";
 import process from "node:process";
 export { mcp } from "./mcp/index.js";
-export { appSharedSchedule } from './lib/appAuth.js';
+export { appCalendarAccess, appSharedSchedule } from './lib/appAuth.js';
 export { appAuth, appAccount, appWidgetData, appReadData, appWriteData, appProfileChanged, appAdminCredentialChanged, appStaffCredentialChanged,
   appReadEventChanged, appReadReportChanged, appReadCalendarChanged, appReadAssignmentChanged, appReadUserChanged } from './lib/appAuth.js';
 export { hubEventChanged, hubCalendarChanged, hubReportChanged } from './lib/hubChangeTriggers.js';
@@ -157,7 +158,7 @@ async function reminderTargets(db, companyId, event) {
     if (user.status === "deleted" || !Array.isArray(user.fcmTokens) || !user.fcmTokens.length
       || (cal?.personal && cal.ownerId !== profile.id
         && !(kind === "admin" && typeof user.id === "string" && cal.ownerId === user.id))
-      || !allowsTeam(user, cal?.personal ? "" : (cal?.label || cal?.name || event.team))
+      || (event.workAccess?.workers?.length ? !event.workAccess.workers.includes(profile.id) : !allowsTeam(user, cal?.personal ? "" : (cal?.label || cal?.name || event.team)))
       || !canViewWidgetEvent(event, { kind, user }, cal ? [cal] : [], assignments)) return [];
     if (kind === "staff" && !cal?.personal && !isMemberOfTeam(user, "관리팀")
       && !(cal && (isMemberOfTeam(user, "영업팀") || isMemberOfTeam(user, cal.label)
@@ -306,13 +307,15 @@ async function notifyTeam(companyId, eventId, ev, action) {
 
   // 2) 알림 받을 직원 추리기 (다대다 멤버십 기준)
   const usersSnap = await db.collection(`companies/${companyId}/users`).get();
+  const calendar = ev.calId ? (await db.doc(`companies/${companyId}/cals/${ev.calId}`).get()).data() : null;
   const targets = [];
   usersSnap.forEach((d) => {
     const u = d.data();
     if (u.status === "deleted") return;
+    if (eventDecision(ev, calendar, { kind:'staff', user:{...u, uid:d.id} }) === false) return;
     const isTeamMember = teamName && isMemberOfTeam(u, teamName);
     const isManager = !teamName && isMemberOfTeam(u, "관리팀") && allowsTeam(u, teamName);
-    if (isTeamMember || isManager) {
+    if (ev.workAccess?.workers?.length ? ev.workAccess.workers.includes(d.id) : isTeamMember || isManager) {
       (u.fcmTokens || []).forEach((t) => targets.push({ token: t, userRef: d.ref }));
     }
   });
@@ -320,7 +323,7 @@ async function notifyTeam(companyId, eventId, ev, action) {
   // 최고관리자(사장)는 companies/{id}/users가 아니라 별도 admins 컬렉션에 저장돼 있어
   // 위 루프에서 안 잡힌다 — 담당팀 미배정 일정일 때만 별도로 추가.
   // (예전엔 이 부분이 없어서 사장 계정 토큰이 존재해도 알림 대상에서 항상 빠졌음)
-  if (!teamName) {
+  if (!teamName && !ev.workAccess?.workers?.length) {
     const adminsSnap = await db.collection("admins").where("companyId", "==", companyId).get();
     adminsSnap.forEach((d) => {
       const a = d.data();
@@ -708,7 +711,7 @@ export const calendarFeed = onRequest({ region: REGION, cors: true }, async (req
   try {
     const calSnap = await db.doc(`companies/${company}/cals/${cal}`).get();
     const calData = calSnap.data();
-    if (!calSnap.exists || !calData?.feedToken || calData.feedToken !== token) {
+    if (!calSnap.exists || ['selected','all'].includes(calData?.viewAccess?.mode) || !calData?.feedToken || calData.feedToken !== token) {
       res.status(403).send("접근 권한이 없습니다.");
       return;
     }
@@ -717,7 +720,7 @@ export const calendarFeed = onRequest({ region: REGION, cors: true }, async (req
     const expanded = expandRecurringForFeed(events, { end: horizon });
 
     // 지난 7일 이전 회차는 굳이 개인 캘린더에 안 보여줘도 됨 (앞으로의 일정 위주)
-    const visible = expanded.filter(ev => ev.calId === cal && ev.start >= cutoff && ev.start <= horizon);
+    const visible = expanded.filter(ev => !limitedEvent(ev) && ev.calId === cal && ev.start >= cutoff && ev.start <= horizon);
 
     const now = new Date();
     const dtstamp = `${now.getUTCFullYear()}${String(now.getUTCMonth()+1).padStart(2,"0")}${String(now.getUTCDate()).padStart(2,"0")}T${String(now.getUTCHours()).padStart(2,"0")}${String(now.getUTCMinutes()).padStart(2,"0")}${String(now.getUTCSeconds()).padStart(2,"0")}Z`;

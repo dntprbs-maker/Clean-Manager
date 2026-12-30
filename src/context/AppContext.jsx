@@ -1,3 +1,4 @@
+import { eventDecision, calendarViewDecision } from '../../functions/lib/calendarAccess.js';
 import { readScheduleCache, writeScheduleCache, mergeScheduleSnapshot, clearScheduleCache, applySavedEntity } from '../lib/scheduleCache';
 import { seoulToday } from "../lib/dateTime";
 import {
@@ -65,7 +66,7 @@ export function Provider({ children, loginUser, onLogout }) {
         const action = row.mode === 'delete' ? '삭제' : row.expectedVersion ? '수정' : '등록';
         await setDoc(doc(companyRef, 'activityLogs', row.logId), {
           time: now.toISOString(), date: fmt(now), user: loginUser.name || '관리자',
-          action, detail: row.value?.title ? `'${row.value.title}' 일정을 동기화했습니다.` : '일정 변경을 동기화했습니다.',
+          action, detail: row.value?.title ? `일정을 동기화했습니다.` : '일정 변경을 동기화했습니다.',
         }).catch(error => console.warn('일정 변경 기록 저장 실패', error.code));
 
       }
@@ -440,21 +441,21 @@ export function Provider({ children, loginUser, onLogout }) {
   const addEvent = useCallback(ev => {
     const { _id, ...evData } = ev;
     const evRef = _id ? doc(companyRef, "events", _id) : doc(collection(companyRef, "events"));
-    addLog("등록", `'${ev.title}' 일정을 등록했습니다.`);
+    addLog("등록", `일정을 등록했습니다.`);
     return writeEntity("events",evRef.id,evData);
   }, [addLog, companyRef]);
 
   const updateEvent = useCallback(ev => {
     const { exceptions, detachedFrom, ...fields } = ev;
     const saved=writeEntity("events",ev.id,fields,"update");
-    addLog("수정", `'${ev.title}' 일정을 수정했습니다.`);
+    addLog("수정", `일정을 수정했습니다.`);
     return saved;
   }, [addLog, companyRef, events]);
 
   const deleteEvent = useCallback(id => {
     const target = events.find(e => e.id === id);
     const saved=writeEntity("events",id,null,"delete");
-    if (target) addLog("삭제", `'${target.title}' 일정을 삭제했습니다.`);
+    if (target) addLog("삭제", `일정을 삭제했습니다.`);
     return saved;
   }, [events, addLog, companyRef]);
 
@@ -466,7 +467,7 @@ export function Provider({ children, loginUser, onLogout }) {
       leaderCommentBy: comment ? authorName : null,
       leaderCommentAt: comment ? new Date().toISOString() : null,
     },"update");
-    if (target) addLog(comment ? "코멘트" : "삭제", `'${target.title}' 일정에 팀장 코멘트를 ${comment ? "남겼습니다" : "삭제했습니다"}.`);
+    if (target) addLog(comment ? "코멘트" : "삭제", `일정에 팀장 코멘트를 ${comment ? "남겼습니다" : "삭제했습니다"}.`);
     return saved;
   }, [events, addLog, companyRef]);
 
@@ -495,7 +496,7 @@ export function Provider({ children, loginUser, onLogout }) {
       publishSavedEntity("events", seriesId, { [`exceptions.${dateStr}`]: { _deleted: true, _detached: true } }, false, data.sourceVersion);
       publishSavedEntity("events", data.id, { ...value, repeat: "none" }, false, data.version);
       await invalidateWidgetData();
-      addLog("수정", `'${patch.title}' 반복일정 중 ${dateStr} 회차를 단건 일정으로 분리했습니다.`);
+      addLog("수정", `반복일정 중 ${dateStr} 회차를 단건 일정으로 분리했습니다.`);
     }
 
     if (scope === "following") {
@@ -516,12 +517,12 @@ export function Provider({ children, loginUser, onLogout }) {
     if (!original) return;
 
     if (scope === "instance") {
-      return writeEntity("events",seriesId,{ [`exceptions.${dateStr}`]: { _deleted: true } },"update").then(()=>addLog("삭제", `'${clickedEv.title}' 반복일정 중 ${dateStr} 1회만 삭제했습니다.`));
+      return writeEntity("events",seriesId,{ [`exceptions.${dateStr}`]: { _deleted: true } },"update").then(()=>addLog("삭제", `반복일정 중 ${dateStr} 1회만 삭제했습니다.`));
     }
 
     if (scope === "following") {
       if (dateStr <= original.start) return deleteEvent(seriesId);
-      return writeEntity("events",seriesId,{ repeatUntil: add(dateStr, -1) },"update").then(()=>addLog("삭제", `'${clickedEv.title}' 반복일정을 ${dateStr} 이후 모두 삭제했습니다.`));
+      return writeEntity("events",seriesId,{ repeatUntil: add(dateStr, -1) },"update").then(()=>addLog("삭제", `반복일정을 ${dateStr} 이후 모두 삭제했습니다.`));
     }
   }, [events, addLog, companyRef, deleteEvent]);
 
@@ -894,8 +895,11 @@ const [selDate,setSelDate]   = useState(() => widgetDate?.raw || seoulToday());
   // currentUser.id는 SideDrawer의 "다른 직원으로 보기" 테스트 전환 시에만 있고,
   // 실제 로그인 사용자(loginUser)는 uid만 있으므로 둘 다 대비해 폴백함.
   const myUserId = currentUser.id || currentUser.uid;
-  const isMine = useCallback(c => !c.personal || c.ownerId === myUserId || currentUser.role === "최고관리자",
-    [myUserId, currentUser.role]);
+  const isMine = useCallback(c => {
+    const access = calendarViewDecision(c, { kind: isSuperAdmin(currentUser) ? 'admin' : 'staff', user: { ...currentUser, uid: currentUser.uid || myUserId } });
+    return access !== null ? access : !c.personal || c.ownerId === myUserId || currentUser.role === "최고관리자";
+  },
+    [myUserId, currentUser]);
   const visibleCals = useMemo(() => cals.filter(isMine), [cals, isMine]);
 
   // 관리팀 전용 로컬(브라우저 한정) 필터 — 평소엔 내 팀 것만 보다가, 필요할 때만 다른 팀
@@ -938,12 +942,17 @@ const [selDate,setSelDate]   = useState(() => widgetDate?.raw || seoulToday());
     deleteDoc(doc(companyRef, "transactions", id));
   }, [companyRef]);
 
+  const [myWorkOnly, setMyWorkOnly] = useState(false);
+  useEffect(()=>setMyWorkOnly(false),[currentUser.uid]);
   const visibleEvents  = useMemo(()=>{
     // calId가 없거나 "unassigned"인 미배정 일정도 항상 표시
-    let evs = events.filter(e=>checkedIds.has(e.calId) || !e.calId || e.calId==="unassigned");
+    const uid = currentUser.uid || myUserId;
+    const directlyShared = e => e.workAccess?.workers?.includes(uid) || e.workAccess?.people?.includes(uid);
+    const personalGrant = e => directlyShared(e) || Object.values(e.exceptions||{}).some(ex=>ex && directlyShared(ex));
+    let evs = events.filter(e=>checkedIds.has(e.calId) || (!cals.some(c=>c.id===e.calId) && personalGrant(e)) || !e.calId || e.calId==="unassigned");
     // 다른 사람의 개인 캘린더 일정은 제외
     const hiddenPersonalIds = new Set(cals.filter(c => !isMine(c)).map(c => c.id));
-    if (hiddenPersonalIds.size) evs = evs.filter(e => !hiddenPersonalIds.has(e.calId));
+    if (hiddenPersonalIds.size) evs = evs.filter(e => !hiddenPersonalIds.has(e.calId) || personalGrant(e));
     if (!isSuperAdmin(currentUser)) {
       // 소속된 모든 팀(멤버십)의 캘린더를 합쳐서 표시 — 한 사람이 여러 팀 소속이면 그 팀들 전부.
       const myTeams = myTeamNames(currentUser);
@@ -967,21 +976,26 @@ const [selDate,setSelDate]   = useState(() => widgetDate?.raw || seoulToday());
       if (myTeams.length || myAssignmentIds.size || extraCalFilter) {
         const allowedCalIds = new Set(cals.filter(c => myTeams.includes(c.label)).map(c => c.id));
         evs = evs.filter(e =>
-          allowedCalIds.has(e.calId) ||
+          personalGrant(e) || calendarViewDecision(cals.find(c=>c.id===e.calId), { kind:'staff',user:{...currentUser,uid:currentUser.uid || myUserId} }) === true ||
+        allowedCalIds.has(e.calId) ||
           cals.find(c=>c.id===e.calId)?.personal ||
           (e.source === "regular" && myAssignmentIds.has(e.assignmentId)) ||
           extraAllows(e)
         );
       }
     }
-    return fullEvents ? expandRecurring(evs) : expandEventsInWindows(evs, windows);
-  }, [events, checkedIds, cals, currentUser, isMine, assignments, myUserId, extraCalFilter, fullEvents, windows]);
+    const expanded = (fullEvents ? expandRecurring(evs) : expandEventsInWindows(evs, windows))
+      .filter(e=>isSuperAdmin(currentUser) || eventDecision(e,cals.find(c=>c.id===e.calId),{kind:'staff',user:{...currentUser,uid}})!==false);
+    const mine = new Set(assignments.filter(a=>a.employeeId===uid).map(a=>a.id));
+    const assigned = e => e.workAccess?.workers?.length ? e.workAccess.workers.includes(uid) : !!e.assignmentId && mine.has(e.assignmentId);
+    return myWorkOnly ? expanded.filter(assigned) : expanded.map(e=>e.workAccess?.workers?.length && !assigned(e) ? {...e,__otherWork:true} : e);
+  }, [myWorkOnly, events, checkedIds, cals, currentUser, isMine, assignments, myUserId, extraCalFilter, fullEvents, windows]);
 
   return (
     <Ctx.Provider value={{
       serverConfirmedAt, syncCalendarNow: Capacitor.isNativePlatform() ? syncCalendarNow : undefined, dataStates, dataReady: Object.values(dataStates).length > 0 && Object.values(dataStates).every(s=>s.ready),
       financeMonth,setFinanceMonth,financeMonths,setCalendarDay, settlementMonth, setSettlementMonth, reportPageSize, setReportPageSize, reportHasMore, reportFacets, reportRows, setReportFilterActive, logPageSize, setLogPageSize, logHasMore, logFacets, setLogFilterActive,
-      events,visibleEvents,addEvent,updateEvent,deleteEvent,updateEventScoped,deleteEventScoped,updateLeaderComment,
+      events,visibleEvents,myWorkOnly,setMyWorkOnly,addEvent,updateEvent,deleteEvent,updateEventScoped,deleteEventScoped,updateLeaderComment,
       fieldReportEv,setFieldReportEv,
       cals,visibleCals,toggleCal,updateCal,refreshCalendars,
       modal,openModal,openCopyModal,closeModal,
