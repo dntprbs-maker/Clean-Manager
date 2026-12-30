@@ -134,7 +134,7 @@ service cloud.firestore {
       }
       match /{collectionName}/{id} {
         allow read: if !(collectionName in ['users', 'profiles', 'cals', 'events', 'reports', 'monthlySettlements', 'extraPayments', 'transactions']) && (master() || member(companyId));
-        allow write: if !(collectionName in ['users', 'profiles', 'cals', 'events', 'reports', 'monthlySettlements', 'extraPayments', 'transactions', 'attendance']) && (
+        allow write: if !(collectionName == 'meta' && id == 'readRevision') && !(collectionName in ['users', 'profiles', 'cals', 'events', 'reports', 'monthlySettlements', 'extraPayments', 'transactions', 'attendance']) && (
           master() || manager(companyId)
           || (member(companyId) && collectionName == 'activityLogs')
         );

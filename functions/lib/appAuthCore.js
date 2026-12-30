@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getMemberships, isAdminStaff } from './membership.js';
 
 export class AppAuthError extends Error {
@@ -206,4 +206,35 @@ export function createAppAuthService({ db, issueToken, now = Date.now }) {
     if (!target) fail('permission-denied', '소속 회사를 확인해주세요.');
     return session(target, kind, password);
   };
+}
+
+// Called only after verifyLiveAppSession. Company and owner never come from the client.
+export async function manageCompanyAI(db, principal, input) {
+  const {uid, companyId}=principal.user;
+  if (principal.kind!=='admin' || !companyId || !uid)
+    fail('permission-denied','회사 사장만 AI 연결을 관리할 수 있습니다.');
+  const col=db.collection('mcpCompanyAgents');
+  if (input.action==='aiRevoke') {
+    if (!/^org_[a-f0-9]{32}$/.test(input.id)) fail('invalid-argument','연결을 확인해 주세요.');
+    const ref=col.doc(input.id);
+    await db.runTransaction(async tx=>{
+      const row=(await tx.get(ref)).data();
+      if (!row?.managed || row.companyId!==companyId || row.ownerUid!==uid)
+        fail('permission-denied','이 연결을 해제할 수 없습니다.');
+      tx.update(ref,{enabled:false,revokedAt:new Date().toISOString()});
+    });
+    return {revoked:true};
+  }
+  const snap=await col.where('ownerUid','==',uid).get();
+  const links=snap.docs.filter(d=>d.data().companyId===companyId && d.data().enabled===true)
+    .map(d=>({id:d.id,label:d.data().label}));
+  if(input.action==='aiList') return {links};
+  const label=typeof input.label==='string'?input.label.trim():'';
+  if(input.action!=='aiCreate'||!label||label.length>40||links.some(l=>l.label===label))
+    fail('invalid-argument','중복되지 않는 AI 이름을 40자 이내로 입력하세요.');
+  const id='org_'+randomUUID().replaceAll('-','');
+  const key='cmk_org_'+randomBytes(32).toString('base64url');
+  await col.doc(id).set({managed:true,companyId,ownerUid:uid,label,keyHash:hash(key),
+    scopes:['events:read'],enabled:true,createdAt:new Date().toISOString()});
+  return {id,label,key};
 }

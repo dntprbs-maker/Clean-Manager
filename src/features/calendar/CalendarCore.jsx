@@ -1,3 +1,4 @@
+import { OwnerAI } from './OwnerAI';
 import { CachePreference } from './CachePreference';
 import { SettlementMemo, saveMemo } from '../../components/shared/SettlementMemo';
 import { EventFinanceAccordion } from '../../components/shared/EventFinanceAccordion';
@@ -1742,6 +1743,7 @@ export function SideDrawer() {
             <span className="text-sm font-medium text-gray-700 flex-1 text-left">🔔 알림 켜기</span>
           </button>
 
+          {drawer && !isDemo && isSuperAdmin(loginUser) && isSuperAdmin(currentUser) && <OwnerAI key={loginUser.uid} />}
           <CachePreference />
           {/* 로그아웃 */}
           <div className="mt-2 pt-2 border-t border-gray-100">
