@@ -185,3 +185,23 @@ test("유진·지안만 지정한 일정 삭제 및 복구용 원본 저장", as
     assert.equal((await ref.get()).exists,false);
   }
 });
+
+test('company credentials bind direct and OAuth access to the owner and tenant',async()=>{
+  const key='cmk_org_'+generateAgentKey();
+  const admin=db.doc('admins/a');
+  await admin.set({pw:'test',companyId:CO});
+  await db.doc('companies/'+CO).set({status:'active'});
+  const ref=db.doc('mcpCompanyAgents/org_test');
+  await ref.set({managed:true,ownerUid:'a',companyId:CO,enabled:true,keyHash:sha256Hex(key),scopes:['admin']});
+  const agent=await findAgentByKey(key);
+  assert.equal(agent.companyId,CO);
+  assert.deepEqual(await loadAgent('org_test'),agent);
+  assert.deepEqual((await connect(agent)).tools,['get_event','list_events','search_events']);
+  await assert.rejects(connect({...agent,companyId:'other'}),{code:-32601});
+  await admin.update({companyId:'other'});
+  assert.equal(await findAgentByKey(key),null);
+  await admin.update({companyId:CO});
+  await ref.update({enabled:false});
+  assert.equal(await loadAgent('org_test'),null);
+  assert.equal(await findAgentByKey(key),null);
+});

@@ -36,6 +36,8 @@ export function createMcpServer(companyId, agent) {
   const register = server.registerTool.bind(server);
   server.registerTool = (name, config, handler) => {
     if (name === "delete_event" && !["dexd", "jian"].includes(agent?.agentId)) return undefined;
+    if (agent?.managed && (agent.companyId !== companyId ||
+        !['list_events','search_events','get_event'].includes(name))) return undefined;
     const need = TOOL_SCOPES[name] || SCOPES.ADMIN;
     if (!hasScope(agent, need)) return undefined;
     return register(name, config, withReadUsage("mcp", async (args, extra) => {

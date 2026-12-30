@@ -68,12 +68,12 @@ app.all(
   requireBearerAuth({ verifier: loggingVerifier, resourceMetadataUrl }),
   express.json({ limit: '28mb' }),
   async (req, res) => {
-    const companyId = MCP_COMPANY_ID.value();
     const agent = req.auth?.extra?.agent;
     if (!agent) {
       res.status(403).json({ error: "agent not resolved" });
       return;
     }
+    const companyId = agent.managed ? agent.companyId : MCP_COMPANY_ID.value();
     const server = createMcpServer(companyId, agent);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {
