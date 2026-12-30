@@ -1,3 +1,4 @@
+import { trackedFirestore, withReadUsage } from "./mcp/lib/readUsage.js";
 // Clean-Manager Cloud Functions — 일정 등록/수정/삭제 시 담당 팀원에게 푸시 알림
 import { onDocumentCreated, onDocumentUpdated, onDocumentDeleted, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onCall, HttpsError, onRequest } from "firebase-functions/v2/https";
@@ -32,6 +33,7 @@ export { widgetEventChanged, widgetCalChanged } from './lib/widgetPush.js';
 // initializeApp()을 이미 호출했을 수 있으므로 중복 호출 방지 체크.
 if (getApps().length === 0) initializeApp();
 const db = getFirestore();
+const scheduledDb = trackedFirestore(db);
 
 import { transfer } from "./lib/calendarTransfer.js";
 const REGION = "asia-northeast3";
@@ -134,7 +136,7 @@ export const syncReminderPushToken = onCall({ region: REGION }, async request =>
   return { ok: true };
 });
 
-async function reminderTargets(companyId, event) {
+async function reminderTargets(db, companyId, event) {
   const company = db.doc(`companies/${companyId}`);
   const calRef = event.calId && event.calId !== "unassigned" ? company.collection("cals").doc(event.calId) : null;
   const [companySnap, calSnap] = await Promise.all([company.get(), calRef?.get()]);
@@ -182,6 +184,7 @@ export const syncEventReminders = onDocumentWritten({ region: REGION, document: 
 });
 
 async function dispatchEventReminders() {
+  const db = scheduledDb;
   const stop = Date.now() + 40_000;
   const failed = new Set();
   while (Date.now() < stop) {
@@ -202,7 +205,7 @@ async function dispatchEventReminders() {
         }
         const occurrence = reminderOccurrence(current.data(), plan);
         const ttl = plan.at + REMINDER_GRACE - Date.now();
-        const targets = occurrence && ttl > 0 ? await reminderTargets(companyId, occurrence) : [];
+        const targets = occurrence && ttl > 0 ? await reminderTargets(db, companyId, occurrence) : [];
         if (!await claimReminder(db, source, queue.ref, plan, pending.version) || !targets.length) return;
         const reminderId = `${queue.id}_${plan.key}`;
         const data = {
@@ -423,6 +426,7 @@ export const sendEventDeleteNotification = onDocumentDeleted(
 // 구성해서 보낸다 — 어떤 사장이 모든 팀을 껐으면(notifyTeams: []) 그날 일정이 있어도
 // 그 사람에게는 digest를 보내지 않는다. notifyTeams 필드가 없으면 전체 허용(하위호환).
 async function runDailyDigest(dateStr, titlePrefix) {
+  const db = scheduledDb;
   const companiesSnap = await db.collection("companies").get();
   const log = [];
 
@@ -509,9 +513,9 @@ export const dailyScheduleDigest = onSchedule(
   { region: REGION, schedule: "* * * * *", timeZone: "Asia/Seoul" },
   async ({ scheduleTime }) => {
     // Reuse the deployed Scheduler job. Only its original 08:00 slot sends a digest.
-    const reminders = dispatchEventReminders();
+    const reminders = withReadUsage("dispatchEventReminders", dispatchEventReminders)();
     if (!isDailyDigestSlot(scheduleTime)) return reminders;
-    const digest = runDailyDigest(seoulDate(Date.parse(scheduleTime)), "오늘")
+    const digest = withReadUsage("dailyScheduleDigest", runDailyDigest)(seoulDate(Date.parse(scheduleTime)), "오늘")
       .then(log => console.log(`[dailyScheduleDigest] ${log.join(" | ")}`));
     const results = await Promise.allSettled([reminders, digest]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
